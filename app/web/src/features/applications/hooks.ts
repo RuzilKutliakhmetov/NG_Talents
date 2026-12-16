@@ -1,3 +1,4 @@
+import { normalizeApiError } from "@/lib/api/api-error";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -96,6 +97,13 @@ export function useCreateApplication() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: CreateApplicationInput) => createApplication(input),
+    onError: async (error) => {
+      if (normalizeApiError(error).code === "APPLICATION_ALREADY_EXISTS") {
+        await queryClient.invalidateQueries({
+          queryKey: applicationKeys.candidateLists,
+        });
+      }
+    },
     onSuccess: async (application) => {
       await Promise.all([
         queryClient.invalidateQueries({

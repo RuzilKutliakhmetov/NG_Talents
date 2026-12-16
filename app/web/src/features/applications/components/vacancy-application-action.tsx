@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
 
@@ -29,19 +29,6 @@ export function VacancyApplicationAction({
   const auth = authStore(
     useShallow((state) => ({ status: state.status, user: state.user })),
   );
-  const isCandidate =
-    auth.status === "authenticated" && auth.user?.role === "CANDIDATE";
-  const existingQuery = useVacancyApplication(vacancyId, isCandidate);
-  const resumesQuery = useCandidateResumes(isCandidate);
-  const createMutation = useCreateApplication();
-  const [coverLetter, setCoverLetter] = useState("");
-  const [candidateComment, setCandidateComment] = useState("");
-  const [resumeId, setResumeId] = useState("");
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [createdStatus, setCreatedStatus] = useState<Application["status"] | null>(
-    null,
-  );
-
   if (auth.status === "loading") return null;
 
   if (auth.status === "unauthenticated") {
@@ -64,19 +51,45 @@ export function VacancyApplicationAction({
     );
   }
 
-  if (!isCandidate) return null;
+  if (auth.status !== "authenticated" || auth.user?.role !== "CANDIDATE") {
+    return null;
+  }
+
+  return (
+    <CandidateApplicationForm
+      key={`${auth.user.id}:${vacancyId}`}
+      vacancyId={vacancyId}
+    />
+  );
+}
+
+function CandidateApplicationForm({ vacancyId }: { vacancyId: string }) {
+  const existingQuery = useVacancyApplication(vacancyId, true);
+  const resumesQuery = useCandidateResumes(true);
+  const createMutation = useCreateApplication();
+  const submitting = useRef(false);
+  const [duplicate, setDuplicate] = useState(false);
+  const [coverLetter, setCoverLetter] = useState("");
+  const [candidateComment, setCandidateComment] = useState("");
+  const [resumeId, setResumeId] = useState("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [createdStatus, setCreatedStatus] = useState<Application["status"] | null>(
+    null,
+  );
 
   const existing = existingQuery.data?.items[0];
-  const appliedStatus = createdStatus ?? existing?.status;
+  const appliedStatus = existing?.status ?? createdStatus;
 
-  if (appliedStatus) {
+  if (appliedStatus || duplicate) {
     return (
       <Card className="mt-6 p-5">
         <h2 className="font-semibold">Вы уже откликнулись</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Текущий статус:{" "}
-          {APPLICATION_STATUS_LABELS[appliedStatus] ?? appliedStatus}.
-        </p>
+        {appliedStatus && (
+          <p className="mt-1 text-sm text-muted-foreground">
+            Текущий статус:{" "}
+            {APPLICATION_STATUS_LABELS[appliedStatus] ?? appliedStatus}.
+          </p>
+        )}
         <Link
           href="/candidate/applications"
           className={cn(buttonVariants({ variant: "outline" }), "mt-4")}
@@ -97,11 +110,13 @@ export function VacancyApplicationAction({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitting.current || createMutation.isPending) return;
     if (coverLetter.length > 2000 || candidateComment.length > 1000) {
       setSubmitError("Проверьте допустимую длину введённых полей.");
       return;
     }
 
+    submitting.current = true;
     setSubmitError(null);
     try {
       const result = await createMutation.mutateAsync({
@@ -117,7 +132,13 @@ export function VacancyApplicationAction({
         `Отклик отправлен. Статус: ${APPLICATION_STATUS_LABELS[result.status]}.`,
       );
     } catch (error) {
-      setSubmitError(normalizeApiError(error).message);
+      const apiError = normalizeApiError(error);
+      if (apiError.code === "APPLICATION_ALREADY_EXISTS") {
+        setDuplicate(true);
+        return;
+      }
+      submitting.current = false;
+      setSubmitError(apiError.message);
     }
   };
 

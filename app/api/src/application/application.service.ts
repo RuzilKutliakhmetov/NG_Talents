@@ -241,17 +241,10 @@ export class ApplicationService {
       };
     }
 
-    const existing = await this.prisma.application.findFirst({
-      where: { vacancyId: dto.vacancyId, candidateId: userId },
-    });
-    if (existing)
-      throw new ConflictException({
-        code: 'APPLICATION_ALREADY_EXISTS',
-        message: 'Application already exists for this vacancy',
-      });
-
     return this.prisma.$transaction(async (tx) => {
-      const created = await tx.application.create({
+      // Let the unique vacancy/candidate index arbitrate concurrent inserts.
+      const [created] = await tx.application.createManyAndReturn({
+        skipDuplicates: true,
         data: {
           vacancyId: dto.vacancyId,
           candidateId: userId,
@@ -262,6 +255,13 @@ export class ApplicationService {
           candidateComment: dto.candidateComment?.trim() || null,
         },
       });
+
+      if (!created) {
+        throw new ConflictException({
+          code: 'APPLICATION_ALREADY_EXISTS',
+          message: 'Вы уже откликнулись на эту вакансию.',
+        });
+      }
 
       await tx.conversation.create({
         data: { applicationId: created.id },

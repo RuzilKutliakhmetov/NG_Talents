@@ -139,15 +139,17 @@ describe('ApplicationService', () => {
   it('creates a candidate application and records initial history', async () => {
     const tx = {
       application: {
-        create: vi.fn().mockResolvedValue({
-          id: 'app-1',
-          employerComment: 'private',
-          vacancyId: 'vacancy-1',
-          candidateId: 'user-1',
-          status: ApplicationStatus.NEW,
-          coverLetter: 'hello',
-          candidateComment: 'comment',
-        }),
+        createManyAndReturn: vi.fn().mockResolvedValue([
+          {
+            id: 'app-1',
+            employerComment: 'private',
+            vacancyId: 'vacancy-1',
+            candidateId: 'user-1',
+            status: ApplicationStatus.NEW,
+            coverLetter: 'hello',
+            candidateComment: 'comment',
+          },
+        ]),
       },
       conversation: {
         create: vi.fn().mockResolvedValue({ id: 'conversation-1' }),
@@ -170,9 +172,6 @@ describe('ApplicationService', () => {
           title: 'Оператор',
           employer: { members: [{ userId: 'employer-user-1' }] },
         }),
-      },
-      application: {
-        findFirst: vi.fn().mockResolvedValue(null),
       },
       $transaction: vi.fn(async (cb: (client: typeof tx) => unknown) => cb(tx)),
     };
@@ -215,12 +214,40 @@ describe('ApplicationService', () => {
     );
   });
 
+  it('stops before creating related records when the application insert is skipped', async () => {
+    const tx = {
+      application: { createManyAndReturn: vi.fn().mockResolvedValue([]) },
+      conversation: { create: vi.fn() },
+      applicationStatusHistory: { create: vi.fn() },
+    };
+    const db = {
+      vacancy: {
+        findUnique: async () => ({ status: VacancyStatus.PUBLISHED }),
+      },
+      user: { findUnique: async () => ({ role: UserRole.CANDIDATE }) },
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+    };
+    const notifications = notificationsMock();
+    const service = new ApplicationService(db as never, notifications as never);
+    await expect(
+      service.createApplication('c', UserRole.CANDIDATE, { vacancyId: 'v' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'APPLICATION_ALREADY_EXISTS' },
+    });
+    expect(tx.conversation.create).not.toHaveBeenCalled();
+    expect(tx.applicationStatusHistory.create).not.toHaveBeenCalled();
+    expect(notifications.enqueue).not.toHaveBeenCalled();
+  });
+
   it('creates an application with an owned resume', async () => {
     const tx = {
       application: {
-        create: vi
+        createManyAndReturn: vi
           .fn()
-          .mockResolvedValue({ id: 'app-1', resumeId: 'resume-1' }),
+          .mockResolvedValue([{ id: 'app-1', resumeId: 'resume-1' }]),
       },
       conversation: {
         create: vi.fn().mockResolvedValue({ id: 'conversation-1' }),
@@ -265,7 +292,6 @@ describe('ApplicationService', () => {
           portfolioLinks: [],
         }),
       },
-      application: { findFirst: vi.fn().mockResolvedValue(null) },
       $transaction: vi.fn(async (cb: (client: typeof tx) => unknown) => cb(tx)),
     };
     const service = new ApplicationService(
@@ -287,7 +313,8 @@ describe('ApplicationService', () => {
         },
       }),
     );
-    expect(tx.application.create).toHaveBeenCalledWith({
+    expect(tx.application.createManyAndReturn).toHaveBeenCalledWith({
+      skipDuplicates: true,
       data: expect.objectContaining({
         resumeId: 'resume-1',
         resumeSnapshot: expect.objectContaining({
@@ -326,7 +353,6 @@ describe('ApplicationService', () => {
             portfolioLinks: [],
           }),
         },
-        application: { findFirst: vi.fn().mockResolvedValue(null) },
       };
       const service = new ApplicationService(
         prisma as never,
@@ -358,7 +384,7 @@ describe('ApplicationService', () => {
         }),
       },
       resume: { findFirst: vi.fn().mockResolvedValue(null) },
-      application: { findFirst: vi.fn() },
+      $transaction: vi.fn(),
     };
     const service = new ApplicationService(
       prisma as never,
@@ -371,7 +397,7 @@ describe('ApplicationService', () => {
         resumeId: 'resume-2',
       }),
     ).rejects.toMatchObject({ response: { code: 'RESUME_NOT_FOUND' } });
-    expect(prisma.application.findFirst).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('rejects non-candidates from creating applications', async () => {

@@ -244,3 +244,113 @@ test('moderation cannot publish an intervening edit with unchanged status', asyn
   );
   assert.equal(await db.notificationOutbox.count(), before);
 });
+
+test('simultaneous POSTs and later retry create one application and one event per recipient', async () => {
+  const { Test } = await import('@nestjs/testing');
+  const { default: request } = await import('supertest');
+  const { ApplicationController } =
+    await import('../dist/application/application.controller.js');
+  const { HttpExceptionFilter } =
+    await import('../dist/common/filters/http-exception.filter.js');
+  const { id: vacancyId } = await vacancy('PUBLISHED');
+  const before = await db.notificationOutbox.count();
+  // Hold both transactions just before INSERT to reproduce the same race on every run.
+  let arrivals = 0;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const synchronized = db.$extends({
+    query: {
+      application: {
+        async $allOperations({ operation, args, query }) {
+          if (operation === 'create' || operation === 'createManyAndReturn') {
+            if (++arrivals === 2) release();
+            await gate;
+          }
+          return query(args);
+        },
+      },
+    },
+  });
+  const module = await Test.createTestingModule({
+    controllers: [ApplicationController],
+    providers: [
+      {
+        provide: ApplicationService,
+        useValue: new ApplicationService(synchronized, notifications),
+      },
+    ],
+  }).compile();
+  const app = module.createNestApplication();
+  app.use((req, _res, next) => {
+    req.user = { sub: candidate.id, role: 'CANDIDATE' };
+    next();
+  });
+  app.useGlobalFilters(new HttpExceptionFilter());
+  await app.init();
+  try {
+    const post = (coverLetter) =>
+      request(app.getHttpServer())
+        .post('/applications')
+        .send({ vacancyId, coverLetter })
+        .timeout(8000);
+    const results = await Promise.all([post('first'), post('second')]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
+    const winner = results.find((r) => r.status === 201).body;
+    const duplicate = results.find((r) => r.status === 409);
+    assert.equal(duplicate.body.code, 'APPLICATION_ALREADY_EXISTS');
+    const retry = await post('retry');
+    assert.equal(retry.status, 409);
+    assert.equal(retry.body.code, duplicate.body.code);
+    const rows = await db.application.findMany({
+      where: { vacancyId, candidateId: candidate.id },
+    });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].id, winner.id);
+    assert.equal(rows[0].coverLetter, winner.coverLetter);
+    assert.equal(
+      await db.conversation.count({ where: { applicationId: winner.id } }),
+      1,
+    );
+    assert.equal(
+      await db.applicationStatusHistory.count({
+        where: { applicationId: winner.id },
+      }),
+      1,
+    );
+    assert.equal((await db.notificationOutbox.count()) - before, 2);
+    const events = await db.notificationOutbox.findMany({
+      where: {
+        eventKey: { startsWith: 'application-created:' + winner.id + ':' },
+      },
+    });
+    assert.deepEqual(
+      events.map((e) => e.userId).sort(),
+      [hr.id, other.id].sort(),
+    );
+  } finally {
+    await app.close();
+  }
+});
+
+test('uniqueness applies to the pair and survives withdrawal', async () => {
+  const job = await vacancy('PUBLISHED');
+  const second = await vacancy('PUBLISHED');
+  const another = await createUser('CANDIDATE');
+  const apply = (user, job) =>
+    applications.createApplication(user.id, 'CANDIDATE', { vacancyId: job.id });
+  const first = await apply(candidate, job);
+  await applications.withdrawApplication(candidate.id, first.id);
+  await assert.rejects(
+    apply(candidate, job),
+    conflict('APPLICATION_ALREADY_EXISTS'),
+  );
+  await apply(another, job);
+  await apply(candidate, second);
+  assert.equal(await db.application.count({ where: { vacancyId: job.id } }), 2);
+  assert.equal(
+    await db.application.count({ where: { vacancyId: second.id } }),
+    1,
+  );
+});

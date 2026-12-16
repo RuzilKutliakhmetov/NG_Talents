@@ -7,7 +7,12 @@ import {
   Query,
   Body,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { UserRole } from '../generated/prisma/client.js';
@@ -22,6 +27,10 @@ export class ApplicationController {
   constructor(private readonly service: ApplicationService) {}
 
   @Post()
+  @ApiConflictResponse({
+    description:
+      'APPLICATION_ALREADY_EXISTS — кандидат уже откликнулся на эту вакансию.',
+  })
   @ApiOperation({
     description:
       'Ответ кандидату не содержит внутренний комментарий работодателя. Комментарии истории статусов видны обеим сторонам.',

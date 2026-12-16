@@ -26,7 +26,13 @@ export interface CandidateApplicationDetail extends Application {
   resumeSnapshot: Record<string, unknown> | null;
 }
 
-export interface EmployerApplication extends Application {
+export interface EmployerApplication extends Pick<Application, "id" | "status" | "appliedAt"> {
+  hidden: boolean;
+  candidate: { firstName: string; lastName: string; email: string | null };
+  vacancy: { id: string; title: string; employerId: string };
+}
+
+export interface EmployerApplicationDetail extends Application {
   employerComment: string | null;
   candidate: {
     id: string;
@@ -35,14 +41,6 @@ export interface EmployerApplication extends Application {
     email: string | null;
     role: "CANDIDATE";
   };
-  vacancy: {
-    id: string;
-    title: string;
-    employerId: string;
-  };
-}
-
-export interface EmployerApplicationDetail extends EmployerApplication {
   vacancy: Vacancy;
   resume: CandidateResumeSummary | null;
   resumeSnapshot: Record<string, unknown> | null;

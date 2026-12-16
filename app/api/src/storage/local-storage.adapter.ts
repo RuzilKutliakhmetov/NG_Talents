@@ -1,3 +1,4 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import * as fs from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
@@ -12,6 +13,7 @@ export interface LocalStorageOptions {
 
 @Injectable()
 export class LocalStorageAdapter implements StoragePort {
+  private readonly signingKey = randomBytes(32);
   constructor(private readonly options: LocalStorageOptions) {}
 
   async putObject(
@@ -29,7 +31,9 @@ export class LocalStorageAdapter implements StoragePort {
     }
 
     const chunks: Buffer[] = [];
-    for await (const chunk of body as AsyncIterable<Uint8Array | Buffer | string>) {
+    for await (const chunk of body as AsyncIterable<
+      Uint8Array | Buffer | string
+    >) {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
     await fsPromises.writeFile(filePath, Buffer.concat(chunks));
@@ -56,11 +60,35 @@ export class LocalStorageAdapter implements StoragePort {
 
   async createDownloadUrl(
     key: string,
-    _expiresIn = this.options.presignedUrlExpiresSeconds,
+    expiresIn = this.options.presignedUrlExpiresSeconds,
   ) {
-    const normalizedKey = key.replace(/^\/+/, '');
-    const baseUrl = this.options.publicBaseUrl.replace(/\/+$/, '');
-    return `${baseUrl}/${normalizedKey}`;
+    const url = new URL(this.options.publicBaseUrl);
+    if (url.pathname.replace(/\/+$/, '') === '/storage')
+      url.pathname = '/api/v1/storage';
+    const expires = String(Date.now() + expiresIn * 1000);
+    url.search = new URLSearchParams({
+      key,
+      expires,
+      signature: this.sign(key, expires).toString('hex'),
+    }).toString();
+    return url.toString();
+  }
+
+  private sign(key: string, expires: string) {
+    return createHmac('sha256', this.signingKey)
+      .update(JSON.stringify([key, expires]))
+      .digest();
+  }
+
+  validDownload(key: string, expires: string, signature: string) {
+    return (
+      typeof key === 'string' &&
+      typeof expires === 'string' &&
+      typeof signature === 'string' &&
+      Number(expires) > Date.now() &&
+      /^[a-f0-9]{64}$/.test(signature) &&
+      timingSafeEqual(this.sign(key, expires), Buffer.from(signature, 'hex'))
+    );
   }
 
   async checkHealth() {

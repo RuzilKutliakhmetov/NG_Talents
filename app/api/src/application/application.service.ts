@@ -1,4 +1,8 @@
 import {
+  profileVisible,
+  visibilitySelect,
+} from '../candidate/profile-visibility.js';
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -20,9 +24,10 @@ import { EmployerApplicationListQueryDto } from './dto/employer-application-list
 import { UpdateApplicationStatusDto } from './dto/update-application-status.dto.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 
-function forCandidate<T extends { employerComment: string | null }>(
-  { employerComment: _internal, ...visible }: T,
-) {
+function forCandidate<T extends { employerComment: string | null }>({
+  employerComment: _internal,
+  ...visible
+}: T) {
   return visible;
 }
 
@@ -443,7 +448,10 @@ export class ApplicationService {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.application.findMany({
         where,
-        include: {
+        select: {
+          id: true,
+          status: true,
+          appliedAt: true,
           candidate: {
             select: {
               id: true,
@@ -476,27 +484,19 @@ export class ApplicationService {
     ]);
 
     return {
-      items: items.map((application) => {
-        const profile = application.candidate.candidateProfile;
-        if (profile?.hideFromEmployers || profile?.isPublic === false) {
-          return {
-            ...application,
-            candidate: {
-              ...application.candidate,
-              firstName: 'Кандидат',
-              lastName: '',
-              email: null,
-            },
-          };
-        }
+      items: items.map(({ id, status, appliedAt, vacancy, candidate }) => {
+        const profile = candidate.candidateProfile;
+        const hidden = !profileVisible(profile);
         return {
-          ...application,
+          id,
+          status,
+          appliedAt,
+          vacancy,
+          hidden,
           candidate: {
-            ...application.candidate,
-            email:
-              profile?.showContacts === false
-                ? null
-                : application.candidate.email,
+            firstName: hidden ? 'Кандидат' : candidate.firstName,
+            lastName: hidden ? '' : candidate.lastName,
+            email: !hidden && profile?.showContacts ? candidate.email : null,
           },
         };
       }),
@@ -550,7 +550,7 @@ export class ApplicationService {
         message: 'Application belongs to another employer',
       });
     const profile = application.candidate.candidateProfile;
-    if (profile?.hideFromEmployers || profile?.isPublic === false) {
+    if (!profileVisible(profile)) {
       throw new NotFoundException({
         code: 'APPLICATION_NOT_AVAILABLE',
         message: 'Application candidate is not available',
@@ -605,10 +605,7 @@ export class ApplicationService {
         code: 'APPLICATION_EMPLOYER_MISMATCH',
         message: 'Application belongs to another employer',
       });
-    if (
-      application.candidate.candidateProfile?.hideFromEmployers ||
-      application.candidate.candidateProfile?.isPublic === false
-    ) {
+    if (!profileVisible(application.candidate.candidateProfile)) {
       throw new NotFoundException({
         code: 'RESUME_NOT_AVAILABLE',
         message: 'Resume is not available to employers',
@@ -636,9 +633,14 @@ export class ApplicationService {
     await this.assertEmployerAccess(userId, userRole, employerId);
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
-      include: { vacancy: true },
+      include: {
+        vacancy: true,
+        candidate: {
+          select: { candidateProfile: { select: visibilitySelect } },
+        },
+      },
     });
-    if (!application)
+    if (!application || !profileVisible(application.candidate.candidateProfile))
       throw new NotFoundException({
         code: 'APPLICATION_NOT_FOUND',
         message: 'Application not found',
@@ -664,9 +666,14 @@ export class ApplicationService {
     await this.assertEmployerAccess(userId, userRole, employerId);
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
-      include: { vacancy: true },
+      include: {
+        vacancy: true,
+        candidate: {
+          select: { candidateProfile: { select: visibilitySelect } },
+        },
+      },
     });
-    if (!application)
+    if (!application || !profileVisible(application.candidate.candidateProfile))
       throw new NotFoundException({
         code: 'APPLICATION_NOT_FOUND',
         message: 'Application not found',
@@ -709,7 +716,8 @@ export class ApplicationService {
         return updated;
       });
     }
-    return application;
+    const { candidate: _profile, ...visible } = application;
+    return visible;
   }
 
   async changeApplicationStatus(
@@ -722,9 +730,14 @@ export class ApplicationService {
     await this.assertEmployerAccess(userId, userRole, employerId);
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
-      include: { vacancy: true },
+      include: {
+        vacancy: true,
+        candidate: {
+          select: { candidateProfile: { select: visibilitySelect } },
+        },
+      },
     });
-    if (!application)
+    if (!application || !profileVisible(application.candidate.candidateProfile))
       throw new NotFoundException({
         code: 'APPLICATION_NOT_FOUND',
         message: 'Application not found',
@@ -788,9 +801,15 @@ export class ApplicationService {
     await this.assertEmployerAccess(userId, userRole, employerId);
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
-      select: { id: true, vacancy: { select: { employerId: true } } },
+      select: {
+        id: true,
+        candidate: {
+          select: { candidateProfile: { select: visibilitySelect } },
+        },
+        vacancy: { select: { employerId: true } },
+      },
     });
-    if (!application)
+    if (!application || !profileVisible(application.candidate.candidateProfile))
       throw new NotFoundException({
         code: 'APPLICATION_NOT_FOUND',
         message: 'Application not found',

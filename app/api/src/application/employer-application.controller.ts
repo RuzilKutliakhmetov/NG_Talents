@@ -8,7 +8,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { UserRole } from '../generated/prisma/client.js';
@@ -23,6 +23,10 @@ export class EmployerApplicationController {
   constructor(private readonly service: ApplicationService) {}
 
   @Get()
+  @ApiOperation({
+    description:
+      'Краткий список без снимков резюме. При hidden=true профиль скрыт, карточка недоступна.',
+  })
   @Roles(UserRole.EMPLOYER)
   list(
     @CurrentUser() user: { sub: string; role: UserRole },

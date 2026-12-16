@@ -1,53 +1,39 @@
-import { Controller, Get, NotFoundException, Req, Res } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import type { Request, Response } from 'express';
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
+import {
+  Controller,
+  Get,
+  Inject,
+  NotFoundException,
+  Query,
+  StreamableFile,
+} from '@nestjs/common';
 import { Public } from '../common/decorators/public.decorator.js';
+import { STORAGE_PORT } from './storage.tokens.js';
+import type { StoragePort } from './storage.interface.js';
+import { LocalStorageAdapter } from './local-storage.adapter.js';
 
 @Controller('storage')
 export class StorageController {
-  constructor(private readonly config: ConfigService) {}
+  constructor(@Inject(STORAGE_PORT) private readonly storage: StoragePort) {}
 
   @Public()
-  @Get('*')
-  async serve(@Req() req: Request, @Res() res: Response) {
-    const key = ((req.params as Record<string, string>)?.[0] ?? '')
-      .replace(/^\/+/, '')
-      .replace(/\\/g, '/');
-
-    const rootDir =
-      this.config.get<string>('storage.localRootPath') ??
-      path.resolve(process.cwd(), 'storage');
-    const filePath = this.resolveFilePath(rootDir, key);
-
+  @Get()
+  async serve(
+    @Query('key') key: string,
+    @Query('expires') expires: string,
+    @Query('signature') signature: string,
+  ) {
+    if (
+      !(this.storage instanceof LocalStorageAdapter) ||
+      !this.storage.validDownload(key, expires, signature)
+    ) {
+      throw new NotFoundException('File not found');
+    }
     try {
-      const stat = await fs.stat(filePath);
-      if (!stat.isFile()) {
-        throw new NotFoundException('File not found');
-      }
-
-      const buffer = await fs.readFile(filePath);
-      res.setHeader('Content-Type', 'application/octet-stream');
-      res.setHeader('Content-Length', String(buffer.length));
-      return res.send(buffer);
+      return new StreamableFile(await this.storage.getObject(key), {
+        disposition: 'attachment',
+      });
     } catch {
       throw new NotFoundException('File not found');
     }
-  }
-
-  private resolveFilePath(rootDir: string, key: string) {
-    const safeRoot = path.resolve(rootDir);
-    const safeKey = path
-      .normalize(key)
-      .replace(/^\.+(?=\/|$)/, '')
-      .replace(/^\/+/, '');
-    const filePath = path.resolve(safeRoot, safeKey);
-
-    if (filePath !== safeRoot && !filePath.startsWith(safeRoot + path.sep)) {
-      throw new NotFoundException('File not found');
-    }
-
-    return filePath;
   }
 }

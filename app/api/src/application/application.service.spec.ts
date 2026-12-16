@@ -13,6 +13,88 @@ function notificationsMock() {
 }
 
 describe('ApplicationService', () => {
+  it.each([
+    [false, false],
+    [true, true],
+    [false, true],
+    [true, false],
+  ])(
+    'applies profile visibility public=%s hidden=%s',
+    async (isPublic, hideFromEmployers) => {
+      const profile = { isPublic, hideFromEmployers, showContacts: false };
+      const row = {
+        id: 'a',
+        status: 'NEW',
+        employerComment: 'internal',
+        coverLetter: 'secret',
+        resumeSnapshot: { summary: 'secret' },
+        vacancy: { employerId: 'e' },
+        candidate: {
+          firstName: 'Alice',
+          lastName: 'Last',
+          email: 'private',
+          candidateProfile: profile,
+        },
+      };
+      const db = {
+        employerMember: { findUnique: async () => ({ memberRole: 'HR' }) },
+        application: {
+          findMany: async () => [row],
+          count: async () => 1,
+          findUnique: async () => row,
+        },
+        $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+      };
+      const service = new ApplicationService(
+        db as never,
+        notificationsMock() as never,
+      );
+      const args = ['u', UserRole.EMPLOYER, 'e'] as const;
+      const list = await service.listEmployerApplications(...args, {
+        page: 1,
+        limit: 10,
+        sort: 'createdAt',
+        direction: 'desc',
+      });
+      const item = list.items[0];
+      expect(item.candidate.email).toBeNull();
+      expect(item).not.toHaveProperty('resumeSnapshot');
+      expect(item).not.toHaveProperty('coverLetter');
+      if (!isPublic || hideFromEmployers) {
+        expect(item.hidden).toBe(true);
+        expect(JSON.stringify(item)).not.toContain('Alice');
+        await expect(
+          service.getEmployerApplication(...args, 'a'),
+        ).rejects.toMatchObject({ status: 404 });
+        await expect(
+          service.getEmployerApplicationResume(...args, 'a'),
+        ).rejects.toMatchObject({ status: 404 });
+        await expect(
+          service.getEmployerHistory(...args, 'a'),
+        ).rejects.toMatchObject({ status: 404 });
+        await expect(service.markViewed(...args, 'a')).rejects.toMatchObject({
+          status: 404,
+        });
+        await expect(
+          service.updateEmployerComment(...args, 'a', { comment: 'x' }),
+        ).rejects.toMatchObject({ status: 404 });
+        await expect(
+          service.changeApplicationStatus(...args, 'a', {
+            status: ApplicationStatus.VIEWED,
+          }),
+        ).rejects.toMatchObject({ status: 404 });
+        profile.isPublic = true;
+        profile.hideFromEmployers = false;
+      }
+      await expect(
+        service.getEmployerApplication(...args, 'a'),
+      ).resolves.toMatchObject({
+        employerComment: 'internal',
+        candidate: { email: null },
+        resumeSnapshot: { summary: 'secret' },
+      });
+    },
+  );
   it('keeps internal notes out of list, detail and withdrawal', async () => {
     const row = {
       id: 'a',
@@ -361,6 +443,9 @@ describe('ApplicationService', () => {
         findUnique: vi.fn().mockResolvedValue({
           id: 'app-1',
           candidateId: 'candidate-1',
+          candidate: {
+            candidateProfile: { isPublic: true, hideFromEmployers: false },
+          },
           status: ApplicationStatus.NEW,
           vacancy: {
             employerId: 'employer-1',

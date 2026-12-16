@@ -165,12 +165,16 @@ export function EmployerApplicationsPage() {
                 <p className="mt-3 text-sm text-muted-foreground">
                   Получен {formatPublishedDate(application.appliedAt) ?? "—"}
                 </p>
-                <Link
-                  href={`/employer/applications/${encodeURIComponent(application.id)}`}
-                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-4")}
-                >
-                  Рассмотреть отклик
-                </Link>
+                {application.hidden ? (
+                  <p className="mt-4 text-sm text-muted-foreground">Профиль скрыт кандидатом</p>
+                ) : (
+                  <Link
+                    href={`/employer/applications/${encodeURIComponent(application.id)}`}
+                    className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-4")}
+                  >
+                    Рассмотреть отклик
+                  </Link>
+                )}
               </Card>
             ))}
           </div>

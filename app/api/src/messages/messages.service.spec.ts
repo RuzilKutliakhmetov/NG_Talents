@@ -51,6 +51,50 @@ function realtimeMock() {
 }
 
 describe('MessagesService', () => {
+  it('masks hidden candidate names in conversation and message history', async () => {
+    const conversation = applicationConversation();
+    Object.assign(conversation.application.candidate, {
+      candidateProfile: { isPublic: true, hideFromEmployers: true },
+    });
+    const db = {
+      user: {
+        findUnique: async () => ({
+          role: UserRole.EMPLOYER,
+          status: UserStatus.ACTIVE,
+        }),
+      },
+      employerMember: {
+        findMany: async () => [{ employerId: 'employer-1', userId: 'hr' }],
+      },
+      conversation: { findUnique: async () => conversation },
+      message: {
+        findMany: async () => [
+          {
+            sender: {
+              firstName: 'Alice',
+              lastName: 'Last',
+              role: UserRole.CANDIDATE,
+            },
+          },
+        ],
+        count: async () => 1,
+      },
+      $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+    };
+    const service = new MessagesService(
+      db as never,
+      notificationsMock() as never,
+      realtimeMock() as never,
+    );
+    const args = ['hr', UserRole.EMPLOYER, conversation.id] as const;
+    expect(
+      (await service.getConversation(...args)).otherParticipant.displayName,
+    ).toBe('Кандидат');
+    expect(
+      (await service.getMessages(...args, { page: 1, limit: 10 })).items[0]
+        .sender,
+    ).toMatchObject({ firstName: 'Кандидат', lastName: '' });
+  });
   it('does not disclose a conversation to a different candidate', async () => {
     const conversation = vi.fn().mockResolvedValue(applicationConversation());
     const prisma = {

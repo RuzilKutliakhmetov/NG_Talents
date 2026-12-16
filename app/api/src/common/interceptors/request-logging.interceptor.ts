@@ -21,7 +21,7 @@ export class RequestLoggingInterceptor implements NestInterceptor {
           JSON.stringify({
             requestId,
             method: request.method,
-            path: request.url,
+            path: request.path,
             statusCode: response.statusCode,
             duration: Date.now() - started,
           }),

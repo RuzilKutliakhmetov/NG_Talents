@@ -1,4 +1,8 @@
 import {
+  profileVisible,
+  visibilitySelect,
+} from '../candidate/profile-visibility.js';
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -19,6 +23,23 @@ import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { ConversationListQueryDto } from './dto/conversation-list-query.dto.js';
 import { MessageHistoryQueryDto } from './dto/message-history-query.dto.js';
 import { SendMessageDto } from './dto/send-message.dto.js';
+
+function visibleMessage<T extends { sender: { role: UserRole } }>(
+  message: T,
+  role: UserRole,
+  hidden: boolean,
+) {
+  if (
+    !hidden ||
+    role !== UserRole.EMPLOYER ||
+    message.sender.role !== UserRole.CANDIDATE
+  )
+    return message;
+  return {
+    ...message,
+    sender: { ...message.sender, firstName: 'Кандидат', lastName: '' },
+  };
+}
 
 const allowedEmployerMemberRoles = [
   EmployerMemberRole.OWNER,
@@ -41,7 +62,12 @@ const conversationListInclude = {
       status: true,
       candidateId: true,
       candidate: {
-        select: { id: true, firstName: true, lastName: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          candidateProfile: { select: visibilitySelect },
+        },
       },
       vacancy: {
         select: {
@@ -69,7 +95,12 @@ const conversationDetailInclude = {
       status: true,
       candidateId: true,
       candidate: {
-        select: { id: true, firstName: true, lastName: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          candidateProfile: { select: visibilitySelect },
+        },
       },
       vacancy: {
         select: {
@@ -168,7 +199,11 @@ export class MessagesService {
     conversationId: string,
     query: MessageHistoryQueryDto,
   ) {
-    await this.assertConversationAccess(userId, role, conversationId);
+    const { application } = await this.assertConversationAccess(
+      userId,
+      role,
+      conversationId,
+    );
     const where = { conversationId };
     const [descendingItems, total] = await this.prisma.$transaction([
       this.prisma.message.findMany({
@@ -182,7 +217,15 @@ export class MessagesService {
     ]);
 
     return {
-      items: descendingItems.reverse(),
+      items: descendingItems
+        .reverse()
+        .map((m) =>
+          visibleMessage(
+            m,
+            role,
+            !profileVisible(application.candidate.candidateProfile),
+          ),
+        ),
       pagination: {
         page: query.page,
         limit: query.limit,
@@ -270,6 +313,7 @@ export class MessagesService {
       participantIds,
       message,
       conversationId,
+      !profileVisible(application.candidate.candidateProfile),
     );
     return message;
   }
@@ -434,6 +478,7 @@ export class MessagesService {
       include: { sender: { select: typeof messageSenderSelect } };
     }>,
     conversationId: string,
+    hidden: boolean,
   ) {
     for (const participantId of participantIds) {
       try {
@@ -445,7 +490,7 @@ export class MessagesService {
         const unread = await this.unreadCount(participantId, participant.role);
         this.realtime.emitToUser(participantId, 'messages:new', {
           conversationId,
-          message,
+          message: visibleMessage(message, participant.role, hidden),
         });
         this.realtime.emitToUser(
           participantId,
@@ -476,7 +521,13 @@ export class MessagesService {
       vacancyId: application.vacancy.id,
       vacancyTitle: application.vacancy.title,
       otherParticipant: this.otherParticipant(application, role),
-      lastMessage: conversation.messages[0] ?? null,
+      lastMessage: conversation.messages[0]
+        ? visibleMessage(
+            conversation.messages[0],
+            role,
+            !profileVisible(application.candidate.candidateProfile),
+          )
+        : null,
       unreadCount,
       updatedAt: conversation.updatedAt,
     };
@@ -514,12 +565,13 @@ export class MessagesService {
         role: UserRole.EMPLOYER,
       };
     }
-    const candidateName = [
-      application.candidate.firstName,
-      application.candidate.lastName,
-    ]
-      .filter(Boolean)
-      .join(' ');
+    const candidateName = !profileVisible(
+      application.candidate.candidateProfile,
+    )
+      ? ''
+      : [application.candidate.firstName, application.candidate.lastName]
+          .filter(Boolean)
+          .join(' ');
     return {
       id: application.candidate.id,
       displayName: candidateName || 'Кандидат',

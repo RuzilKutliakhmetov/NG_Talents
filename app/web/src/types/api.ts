@@ -201,7 +201,6 @@ export interface Application {
   status: ApplicationStatus;
   coverLetter: string | null;
   candidateComment: string | null;
-  employerComment: string | null;
   appliedAt: string;
   viewedAt: string | null;
   createdAt: string;

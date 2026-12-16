@@ -27,6 +27,7 @@ export interface CandidateApplicationDetail extends Application {
 }
 
 export interface EmployerApplication extends Application {
+  employerComment: string | null;
   candidate: {
     id: string;
     firstName: string;

@@ -20,6 +20,12 @@ import { EmployerApplicationListQueryDto } from './dto/employer-application-list
 import { UpdateApplicationStatusDto } from './dto/update-application-status.dto.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 
+function forCandidate<T extends { employerComment: string | null }>(
+  { employerComment: _internal, ...visible }: T,
+) {
+  return visible;
+}
+
 const candidateResumeSelect = {
   id: true,
   title: true,
@@ -281,7 +287,7 @@ export class ApplicationService {
         },
       });
 
-      return created;
+      return forCandidate(created);
     });
   }
 
@@ -320,7 +326,7 @@ export class ApplicationService {
     ]);
 
     return {
-      items,
+      items: items.map(forCandidate),
       pagination: {
         page: query.page,
         limit: query.limit,
@@ -349,7 +355,7 @@ export class ApplicationService {
         message: 'Application access denied',
       });
     return {
-      ...application,
+      ...forCandidate(application),
       resumeSnapshot: this.normalizeResumeSnapshot(application.resumeSnapshot),
     };
   }
@@ -389,7 +395,7 @@ export class ApplicationService {
           comment: 'Candidate withdrew application',
         },
       });
-      return updated;
+      return forCandidate(updated);
     });
   }
 

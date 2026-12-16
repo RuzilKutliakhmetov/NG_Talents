@@ -3,12 +3,11 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
-  
   Post,
   Query,
   Body,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { UserRole } from '../generated/prisma/client.js';
@@ -23,6 +22,10 @@ export class ApplicationController {
   constructor(private readonly service: ApplicationService) {}
 
   @Post()
+  @ApiOperation({
+    description:
+      'Ответ кандидату не содержит внутренний комментарий работодателя. Комментарии истории статусов видны обеим сторонам.',
+  })
   @Roles(UserRole.CANDIDATE)
   create(
     @CurrentUser() user: { sub: string; role: UserRole },
@@ -32,6 +35,10 @@ export class ApplicationController {
   }
 
   @Get('my')
+  @ApiOperation({
+    description:
+      'Ответ кандидату не содержит внутренний комментарий работодателя. Комментарии истории статусов видны обеим сторонам.',
+  })
   @Roles(UserRole.CANDIDATE)
   myApplications(
     @CurrentUser() user: { sub: string; role: UserRole },
@@ -41,6 +48,10 @@ export class ApplicationController {
   }
 
   @Get(':id')
+  @ApiOperation({
+    description:
+      'Ответ кандидату не содержит внутренний комментарий работодателя. Комментарии истории статусов видны обеим сторонам.',
+  })
   @Roles(UserRole.CANDIDATE)
   getOne(
     @CurrentUser() user: { sub: string; role: UserRole },
@@ -50,6 +61,10 @@ export class ApplicationController {
   }
 
   @Post(':id/withdraw')
+  @ApiOperation({
+    description:
+      'Ответ кандидату не содержит внутренний комментарий работодателя. Комментарии истории статусов видны обеим сторонам.',
+  })
   @Roles(UserRole.CANDIDATE)
   withdraw(
     @CurrentUser() user: { sub: string; role: UserRole },
@@ -59,6 +74,10 @@ export class ApplicationController {
   }
 
   @Get(':id/history')
+  @ApiOperation({
+    description:
+      'Ответ кандидату не содержит внутренний комментарий работодателя. Комментарии истории статусов видны обеим сторонам.',
+  })
   @Roles(UserRole.CANDIDATE)
   history(
     @CurrentUser() user: { sub: string; role: UserRole },

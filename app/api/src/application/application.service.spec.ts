@@ -13,11 +13,53 @@ function notificationsMock() {
 }
 
 describe('ApplicationService', () => {
+  it('keeps internal notes out of list, detail and withdrawal', async () => {
+    const row = {
+      id: 'a',
+      candidateId: 'c',
+      employerComment: 'private',
+      status: ApplicationStatus.NEW,
+    };
+    const db = {
+      application: {
+        findMany: async () => [row],
+        count: async () => 1,
+        findUnique: async () => row,
+        update: async () => row,
+      },
+      applicationStatusHistory: { create: vi.fn() },
+      $transaction: vi.fn(),
+    };
+    db.$transaction.mockImplementation((arg) =>
+      Array.isArray(arg) ? Promise.all(arg) : arg(db),
+    );
+    const service = new ApplicationService(
+      db as never,
+      notificationsMock() as never,
+    );
+    const list = await service.listCandidateApplications('c', {
+      page: 1,
+      limit: 10,
+      sort: 'createdAt',
+      direction: 'desc',
+    });
+    for (const result of [
+      list.items[0],
+      await service.getCandidateApplication('c', 'a'),
+      await service.withdrawApplication('c', 'a'),
+    ]) {
+      expect(result).not.toHaveProperty('employerComment');
+      expect(result.id).toBe('a');
+    }
+    expect(row.employerComment).toBe('private');
+  });
+
   it('creates a candidate application and records initial history', async () => {
     const tx = {
       application: {
         create: vi.fn().mockResolvedValue({
           id: 'app-1',
+          employerComment: 'private',
           vacancyId: 'vacancy-1',
           candidateId: 'user-1',
           status: ApplicationStatus.NEW,
@@ -65,6 +107,7 @@ describe('ApplicationService', () => {
       },
     );
 
+    expect(result).not.toHaveProperty('employerComment');
     expect(result).toMatchObject({
       id: 'app-1',
       status: ApplicationStatus.NEW,

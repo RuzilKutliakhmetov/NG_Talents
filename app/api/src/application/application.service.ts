@@ -1,3 +1,4 @@
+import { statusConflict } from '../common/status-write.js';
 import {
   profileVisible,
   visibilitySelect,
@@ -386,10 +387,16 @@ export class ApplicationService {
       });
 
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.application.update({
-        where: { id: applicationId },
-        data: { status: ApplicationStatus.WITHDRAWN },
-      });
+      const updated = await tx.application
+        .update({
+          where: {
+            id: applicationId,
+            status: application.status,
+            updatedAt: application.updatedAt,
+          },
+          data: { status: ApplicationStatus.WITHDRAWN },
+        })
+        .catch(statusConflict('APPLICATION'));
       await tx.applicationStatusHistory.create({
         data: {
           applicationId,
@@ -685,10 +692,16 @@ export class ApplicationService {
       });
     if (application.status === ApplicationStatus.NEW) {
       return this.prisma.$transaction(async (tx) => {
-        const updated = await tx.application.update({
-          where: { id: applicationId },
-          data: { status: ApplicationStatus.VIEWED, viewedAt: new Date() },
-        });
+        const updated = await tx.application
+          .update({
+            where: {
+              id: applicationId,
+              status: application.status,
+              updatedAt: application.updatedAt,
+            },
+            data: { status: ApplicationStatus.VIEWED, viewedAt: new Date() },
+          })
+          .catch(statusConflict('APPLICATION'));
         const history = await tx.applicationStatusHistory.create({
           data: {
             applicationId,
@@ -755,15 +768,21 @@ export class ApplicationService {
       });
 
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.application.update({
-        where: { id: applicationId },
-        data: {
-          status: dto.status,
-          ...(dto.status === ApplicationStatus.VIEWED
-            ? { viewedAt: new Date() }
-            : {}),
-        },
-      });
+      const updated = await tx.application
+        .update({
+          where: {
+            id: applicationId,
+            status: application.status,
+            updatedAt: application.updatedAt,
+          },
+          data: {
+            status: dto.status,
+            ...(dto.status === ApplicationStatus.VIEWED
+              ? { viewedAt: new Date() }
+              : {}),
+          },
+        })
+        .catch(statusConflict('APPLICATION'));
       const history = await tx.applicationStatusHistory.create({
         data: {
           applicationId,

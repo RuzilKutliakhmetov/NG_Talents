@@ -1,3 +1,4 @@
+import { statusConflict } from '../common/status-write.js';
 import {
   BadRequestException,
   ConflictException,
@@ -110,22 +111,28 @@ export class VacancyService {
         await tx.vacancyRequirement.deleteMany({ where: { vacancyId } });
       if (dto.certifications !== undefined)
         await tx.vacancyCertification.deleteMany({ where: { vacancyId } });
-      return tx.vacancy.update({
-        where: { id: vacancyId },
-        data: {
-          ...data,
-          ...(dto.title ? { slug: this.makeSlug(dto.title) } : {}),
-          requirements:
-            dto.requirementsList === undefined
-              ? undefined
-              : { create: this.requirementsData(dto.requirementsList) },
-          certifications:
-            dto.certifications === undefined
-              ? undefined
-              : { create: this.certificationsData(dto.certifications) },
-        },
-        include: managementInclude,
-      });
+      return tx.vacancy
+        .update({
+          where: {
+            id: vacancyId,
+            status: vacancy.status,
+            updatedAt: vacancy.updatedAt,
+          },
+          data: {
+            ...data,
+            ...(dto.title ? { slug: this.makeSlug(dto.title) } : {}),
+            requirements:
+              dto.requirementsList === undefined
+                ? undefined
+                : { create: this.requirementsData(dto.requirementsList) },
+            certifications:
+              dto.certifications === undefined
+                ? undefined
+                : { create: this.certificationsData(dto.certifications) },
+          },
+          include: managementInclude,
+        })
+        .catch(statusConflict('VACANCY'));
     });
   }
 
@@ -139,20 +146,23 @@ export class VacancyService {
     const vacancy = await this.findManagementVacancy(employerId, vacancyId);
     if (vacancy.status === VacancyStatus.ARCHIVED)
       return this.mapManagement(vacancy);
-    if (
+    const closing =
       vacancy.status === VacancyStatus.PUBLISHED ||
-      vacancy.status === VacancyStatus.PAUSED
-    ) {
-      await this.prisma.vacancy.update({
-        where: { id: vacancyId },
-        data: { status: VacancyStatus.CLOSED, closedAt: new Date() },
-      });
-    }
-    return this.prisma.vacancy.update({
-      where: { id: vacancyId },
-      data: { status: VacancyStatus.ARCHIVED },
-      include: managementInclude,
-    });
+      vacancy.status === VacancyStatus.PAUSED;
+    return this.prisma.vacancy
+      .update({
+        where: {
+          id: vacancyId,
+          status: vacancy.status,
+          updatedAt: vacancy.updatedAt,
+        },
+        data: {
+          status: VacancyStatus.ARCHIVED,
+          ...(closing ? { closedAt: new Date() } : {}),
+        },
+        include: managementInclude,
+      })
+      .catch(statusConflict('VACANCY'));
   }
 
   async getPublic(vacancyId: string) {
@@ -453,17 +463,29 @@ export class VacancyService {
         : {}),
     };
     if (!auditAction)
-      return this.prisma.vacancy.update({
-        where: { id: vacancyId },
-        data: updateData,
-        include: managementInclude,
-      });
+      return this.prisma.vacancy
+        .update({
+          where: {
+            id: vacancyId,
+            status: vacancy.status,
+            updatedAt: vacancy.updatedAt,
+          },
+          data: updateData,
+          include: managementInclude,
+        })
+        .catch(statusConflict('VACANCY'));
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.vacancy.update({
-        where: { id: vacancyId },
-        data: updateData,
-        include: managementInclude,
-      });
+      const updated = await tx.vacancy
+        .update({
+          where: {
+            id: vacancyId,
+            status: vacancy.status,
+            updatedAt: vacancy.updatedAt,
+          },
+          data: updateData,
+          include: managementInclude,
+        })
+        .catch(statusConflict('VACANCY'));
       await tx.vacancyModerationAudit.create({
         data: {
           vacancyId,
@@ -498,11 +520,17 @@ export class VacancyService {
       if (!vacancy) throw this.notFound();
       if (!this.allowedTransition(vacancy.status, next, true))
         throw this.invalidTransition(vacancy.status, next);
-      const updated = await tx.vacancy.update({
-        where: { id: vacancyId },
-        data: { status: next, ...extra },
-        include: managementInclude,
-      });
+      const updated = await tx.vacancy
+        .update({
+          where: {
+            id: vacancyId,
+            status: vacancy.status,
+            updatedAt: vacancy.updatedAt,
+          },
+          data: { status: next, ...extra },
+          include: managementInclude,
+        })
+        .catch(statusConflict('VACANCY'));
       const audit = await tx.vacancyModerationAudit.create({
         data: {
           vacancyId,

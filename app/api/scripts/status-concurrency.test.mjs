@@ -355,7 +355,7 @@ test('uniqueness applies to the pair and survives withdrawal', async () => {
   );
 });
 
-test('role boundaries for application status changes', async () => {
+async function withApplicationHttp(run) {
   const { Test } = await import('@nestjs/testing');
   const { Reflector } = await import('@nestjs/core');
   const { ValidationPipe } = await import('@nestjs/common');
@@ -372,9 +372,9 @@ test('role boundaries for application status changes', async () => {
     providers: [{ provide: ApplicationService, useValue: applications }],
   }).compile();
   const app = module.createNestApplication();
-  let actor = hr;
+  const session = { actor: hr };
   app.use((req, _res, next) => {
-    req.user = { sub: actor.id, role: actor.role };
+    req.user = { sub: session.actor.id, role: session.actor.role };
     next();
   });
   app.useGlobalGuards(new RolesGuard(app.get(Reflector)));
@@ -394,13 +394,70 @@ test('role boundaries for application status changes', async () => {
     });
     const base = '/employer/' + company.id + '/applications/' + id;
     const http = request(app.getHttpServer());
+
+    await run({ http, base, id, session });
+  } finally {
+    await app.close();
+  }
+}
+
+test('internal comment validation preserves saved text until explicit clearing', () =>
+  withApplicationHttp(async ({ http, base, id, session }) => {
+    const patch = (body) => http.patch(base + '/comment').send(body);
+    const stored = async () =>
+      (await db.application.findUniqueOrThrow({ where: { id } }))
+        .employerComment;
+    const before = await db.notificationOutbox.count();
+    await patch({ comment: '  original  ' }).expect(200);
+    assert.equal(await stored(), 'original');
+    for (const body of [
+      {},
+      { comment: null },
+      { comment: 5 },
+      { comment: true },
+      { comment: [] },
+      { comment: {} },
+      { comment: '   ' },
+      { comment: '\t\n' },
+      { comment: 'a\0b' },
+      { comment: 'a'.repeat(1001) },
+      { comment: 'ok', extra: true },
+    ]) {
+      await patch(body).expect(400);
+      assert.equal(await stored(), 'original');
+    }
+    await http.patch(base + '/comment').expect(400);
+    assert.equal(await stored(), 'original');
+    const limit = String.fromCodePoint(0x1f642).repeat(1000);
+    await patch({ comment: limit }).expect(200);
+    await patch({ comment: limit + 'x' }).expect(400);
+    assert.equal(await stored(), limit);
+    session.actor = candidate;
+    await patch({ comment: '' }).expect(403);
+    const detail = await http.get('/applications/' + id).expect(200);
+    assert.ok(!Object.hasOwn(detail.body, 'employerComment'));
+    session.actor = await createUser('EMPLOYER');
+    await patch({ comment: '' }).expect(403);
+    assert.equal(await stored(), limit);
+    session.actor = hr;
+    await patch({ comment: '' }).expect(200);
+    assert.equal(await stored(), null);
+    assert.equal(
+      await db.applicationStatusHistory.count({ where: { applicationId: id } }),
+      0,
+    );
+    assert.equal(await db.notificationOutbox.count(), before);
+  }));
+
+test('role boundaries for application status changes', () =>
+  withApplicationHttp(async ({ http, base, id, session }) => {
     const change = (status) => http.post(base + '/status').send({ status });
     const withdraw = () => http.post('/applications/' + id + '/withdraw');
     const before = await db.notificationOutbox.count();
     await change('WITHDRAWN').expect(400);
     await change('HIRED').expect(400);
     await withdraw().expect(403);
-    for (actor of [
+    for (session.actor of [
       candidate,
       mod1,
       await createUser('ADMIN'),
@@ -409,14 +466,14 @@ test('role boundaries for application status changes', async () => {
       await change('VIEWED').expect(403);
       await http.post(base + '/view').expect(403);
     }
-    actor = await createUser('CANDIDATE');
+    session.actor = await createUser('CANDIDATE');
     await withdraw().expect(403);
     assert.equal(
       await db.applicationStatusHistory.count({ where: { applicationId: id } }),
       0,
     );
     assert.equal(await db.notificationOutbox.count(), before);
-    actor = hr;
+    session.actor = hr;
     for (const [memberRole, target] of [
       ['OWNER', 'VIEWED'],
       ['ADMIN', 'IN_REVIEW'],
@@ -425,7 +482,10 @@ test('role boundaries for application status changes', async () => {
     ]) {
       await db.employerMember.update({
         where: {
-          employerId_userId: { employerId: company.id, userId: actor.id },
+          employerId_userId: {
+            employerId: company.id,
+            userId: session.actor.id,
+          },
         },
         data: { memberRole },
       });
@@ -434,7 +494,7 @@ test('role boundaries for application status changes', async () => {
       assert.ok(!detail.body.allowedStatuses.includes('WITHDRAWN'));
       await change(target).expect(201);
     }
-    actor = candidate;
+    session.actor = candidate;
     assert.equal(
       (await http.get('/applications/' + id).expect(200)).body.canWithdraw,
       true,
@@ -443,7 +503,7 @@ test('role boundaries for application status changes', async () => {
     assert.equal(result.body.status, 'WITHDRAWN');
     assert.equal(result.body.canWithdraw, false);
     await withdraw().expect(400);
-    actor = hr;
+    session.actor = hr;
     await change('HIRED').expect(400);
     assert.deepEqual(
       (await http.get(base).expect(200)).body.allowedStatuses,
@@ -454,7 +514,4 @@ test('role boundaries for application status changes', async () => {
       5,
     );
     assert.equal((await db.notificationOutbox.count()) - before, 4);
-  } finally {
-    await app.close();
-  }
-});
+  }));

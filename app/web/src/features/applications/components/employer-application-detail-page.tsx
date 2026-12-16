@@ -199,11 +199,12 @@ export function EmployerApplicationDetailPage({
           text={application.candidateComment}
         />
         <InternalCommentEditor
+          key={application.id}
           savedComment={application.employerComment}
           disabled={commentMutation.isPending}
           onSave={async (value) => {
             await commentMutation.mutateAsync(value);
-            toast.success("Внутренний комментарий сохранён.");
+            toast.success(value === "" ? "Комментарий удалён." : "Внутренний комментарий сохранён.");
           }}
         />
         {application.resume ? (
@@ -346,6 +347,8 @@ export function EmployerApplicationDetailPage({
   );
 }
 
+const EMPLOYER_COMMENT_LIMIT = 1000;
+
 function InternalCommentEditor({
   savedComment,
   disabled,
@@ -358,10 +361,21 @@ function InternalCommentEditor({
   const [comment, setComment] = useState(savedComment ?? "");
   const [error, setError] = useState<string | null>(null);
 
+  const length = Array.from(comment).length;
+  const validationError =
+    length > EMPLOYER_COMMENT_LIMIT
+      ? "Сократите комментарий до 1000 символов."
+      : (comment !== "" && !comment.trim()) || comment.includes("\0")
+        ? "Введите текст или полностью очистите поле."
+        : null;
+  const canSave = !disabled && !validationError && comment !== (savedComment ?? "");
+
   const save = async () => {
+    if (!canSave) return;
     setError(null);
     try {
       await onSave(comment);
+      setComment(comment.trim());
     } catch (saveError) {
       setError(normalizeApiError(saveError).message);
     }
@@ -377,20 +391,23 @@ function InternalCommentEditor({
       </label>
       <textarea
         id="employer-internal-comment"
+        aria-invalid={Boolean(validationError)}
+        aria-describedby="internal-comment-hint internal-comment-error"
         className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
         value={comment}
-        onChange={(event) => setComment(event.target.value)}
+        onChange={(event) => {
+          setComment(event.target.value);
+          setError(null);
+        }}
         disabled={disabled}
       />
-      <p className="text-xs text-muted-foreground">
-        Пустое значение очистит внутренний комментарий.
+      <p id="internal-comment-hint" className="text-xs text-muted-foreground">
+        {length}/{EMPLOYER_COMMENT_LIMIT} символов. Чтобы удалить заметку, очистите поле и сохраните.
       </p>
-      {error ? (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <Button variant="outline" disabled={disabled} onClick={() => void save()}>
+      <p id="internal-comment-error" className="text-sm text-destructive empty:hidden" role="alert">
+        {validationError ?? error}
+      </p>
+      <Button variant="outline" disabled={!canSave} onClick={() => void save()}>
         {disabled ? "Сохраняем..." : "Сохранить комментарий"}
       </Button>
     </div>

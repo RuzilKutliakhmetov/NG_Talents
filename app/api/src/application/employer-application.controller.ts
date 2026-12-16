@@ -1,3 +1,4 @@
+import { UpdateEmployerCommentDto } from './dto/update-employer-comment.dto.js';
 import {
   Body,
   Controller,
@@ -8,7 +9,12 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { UserRole } from '../generated/prisma/client.js';
@@ -112,12 +118,18 @@ export class EmployerApplicationController {
   }
 
   @Patch(':applicationId/comment')
+  @ApiOperation({
+    summary: 'Сохранить или очистить внутреннюю заметку по отклику',
+  })
+  @ApiBadRequestResponse({
+    description: 'Некорректный комментарий. Сохранённая заметка не изменена.',
+  })
   @Roles(UserRole.EMPLOYER)
   comment(
     @CurrentUser() user: { sub: string; role: UserRole },
     @Param('employerId', ParseUUIDPipe) employerId: string,
     @Param('applicationId', ParseUUIDPipe) applicationId: string,
-    @Body() dto: { comment: string },
+    @Body() dto: UpdateEmployerCommentDto,
   ) {
     return this.service.updateEmployerComment(
       user.sub,

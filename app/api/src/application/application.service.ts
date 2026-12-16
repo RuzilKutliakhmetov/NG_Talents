@@ -1,3 +1,4 @@
+import { UpdateEmployerCommentDto } from './dto/update-employer-comment.dto.js';
 import {
   canWithdraw,
   canEmployerTransition,
@@ -610,7 +611,7 @@ export class ApplicationService {
     userRole: UserRole,
     employerId: string,
     applicationId: string,
-    dto: { comment?: string },
+    dto: UpdateEmployerCommentDto,
   ) {
     await this.assertEmployerAccess(userId, userRole, employerId);
     const application = await this.prisma.application.findUnique({
@@ -632,10 +633,16 @@ export class ApplicationService {
         code: 'APPLICATION_EMPLOYER_MISMATCH',
         message: 'Application belongs to another employer',
       });
-    const comment = dto.comment?.trim() ?? '';
+    const comment = dto.comment.trim();
+    if ((dto.comment !== '' && !comment) || comment.includes('\0')) {
+      throw new BadRequestException({
+        code: 'INVALID_EMPLOYER_COMMENT',
+        message: 'Введите текст или полностью очистите поле.',
+      });
+    }
     return this.prisma.application.update({
       where: { id: applicationId },
-      data: { employerComment: comment || null },
+      data: { employerComment: dto.comment === '' ? null : comment },
     });
   }
 

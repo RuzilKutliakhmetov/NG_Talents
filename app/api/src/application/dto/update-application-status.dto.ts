@@ -4,10 +4,13 @@ import { ApplicationStatus } from '../../generated/prisma/client.js';
 
 export class UpdateApplicationStatusDto {
   @ApiProperty({
-    enum: ApplicationStatus,
+    enum: Object.values(ApplicationStatus).filter(
+      (status) => status !== ApplicationStatus.WITHDRAWN,
+    ),
     example: ApplicationStatus.VIEWED,
   })
-  @IsEnum(ApplicationStatus) status!: ApplicationStatus;
+  @IsEnum(ApplicationStatus)
+  status!: ApplicationStatus;
 
   @ApiPropertyOptional({
     example: 'Рассмотрим кандидата на следующем этапе.',

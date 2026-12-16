@@ -90,7 +90,7 @@ for (const scenario of ['withdraw', 'second recruiter', 'double view']) {
     const before = await db.notificationOutbox.count();
     const competing = () =>
       scenario === 'withdraw'
-        ? applications.withdrawApplication(candidate.id, id)
+        ? applications.withdrawApplication(candidate.id, 'CANDIDATE', id)
         : scenario === 'double view'
           ? applications.markViewed(...args, id)
           : applications.changeApplicationStatus(
@@ -189,7 +189,7 @@ test('late withdrawal cannot overwrite hiring', async () => {
     notifications,
   );
   await assert.rejects(
-    slow.withdrawApplication(candidate.id, id),
+    slow.withdrawApplication(candidate.id, 'CANDIDATE', id),
     conflict('APPLICATION_STATUS_CONFLICT'),
   );
   const row = await db.application.findUniqueOrThrow({
@@ -341,7 +341,7 @@ test('uniqueness applies to the pair and survives withdrawal', async () => {
   const apply = (user, job) =>
     applications.createApplication(user.id, 'CANDIDATE', { vacancyId: job.id });
   const first = await apply(candidate, job);
-  await applications.withdrawApplication(candidate.id, first.id);
+  await applications.withdrawApplication(candidate.id, 'CANDIDATE', first.id);
   await assert.rejects(
     apply(candidate, job),
     conflict('APPLICATION_ALREADY_EXISTS'),
@@ -353,4 +353,108 @@ test('uniqueness applies to the pair and survives withdrawal', async () => {
     await db.application.count({ where: { vacancyId: second.id } }),
     1,
   );
+});
+
+test('role boundaries for application status changes', async () => {
+  const { Test } = await import('@nestjs/testing');
+  const { Reflector } = await import('@nestjs/core');
+  const { ValidationPipe } = await import('@nestjs/common');
+  const { default: request } = await import('supertest');
+  const { ApplicationController } =
+    await import('../dist/application/application.controller.js');
+  const { EmployerApplicationController } =
+    await import('../dist/application/employer-application.controller.js');
+  const { RolesGuard } = await import('../dist/common/guards/roles.guard.js');
+  const { HttpExceptionFilter } =
+    await import('../dist/common/filters/http-exception.filter.js');
+  const module = await Test.createTestingModule({
+    controllers: [ApplicationController, EmployerApplicationController],
+    providers: [{ provide: ApplicationService, useValue: applications }],
+  }).compile();
+  const app = module.createNestApplication();
+  let actor = hr;
+  app.use((req, _res, next) => {
+    req.user = { sub: actor.id, role: actor.role };
+    next();
+  });
+  app.useGlobalGuards(new RolesGuard(app.get(Reflector)));
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
+  app.useGlobalFilters(new HttpExceptionFilter());
+  await app.init();
+  try {
+    const job = await vacancy('PUBLISHED');
+    const { id } = await db.application.create({
+      data: { vacancyId: job.id, candidateId: candidate.id },
+    });
+    const base = '/employer/' + company.id + '/applications/' + id;
+    const http = request(app.getHttpServer());
+    const change = (status) => http.post(base + '/status').send({ status });
+    const withdraw = () => http.post('/applications/' + id + '/withdraw');
+    const before = await db.notificationOutbox.count();
+    await change('WITHDRAWN').expect(400);
+    await change('HIRED').expect(400);
+    await withdraw().expect(403);
+    for (actor of [
+      candidate,
+      mod1,
+      await createUser('ADMIN'),
+      await createUser('EMPLOYER'),
+    ]) {
+      await change('VIEWED').expect(403);
+      await http.post(base + '/view').expect(403);
+    }
+    actor = await createUser('CANDIDATE');
+    await withdraw().expect(403);
+    assert.equal(
+      await db.applicationStatusHistory.count({ where: { applicationId: id } }),
+      0,
+    );
+    assert.equal(await db.notificationOutbox.count(), before);
+    actor = hr;
+    for (const [memberRole, target] of [
+      ['OWNER', 'VIEWED'],
+      ['ADMIN', 'IN_REVIEW'],
+      ['HR', 'INTERVIEW'],
+      ['RECRUITER', 'OFFER'],
+    ]) {
+      await db.employerMember.update({
+        where: {
+          employerId_userId: { employerId: company.id, userId: actor.id },
+        },
+        data: { memberRole },
+      });
+      const detail = await http.get(base).expect(200);
+      assert.ok(detail.body.allowedStatuses.includes(target));
+      assert.ok(!detail.body.allowedStatuses.includes('WITHDRAWN'));
+      await change(target).expect(201);
+    }
+    actor = candidate;
+    assert.equal(
+      (await http.get('/applications/' + id).expect(200)).body.canWithdraw,
+      true,
+    );
+    const result = await withdraw().expect(201);
+    assert.equal(result.body.status, 'WITHDRAWN');
+    assert.equal(result.body.canWithdraw, false);
+    await withdraw().expect(400);
+    actor = hr;
+    await change('HIRED').expect(400);
+    assert.deepEqual(
+      (await http.get(base).expect(200)).body.allowedStatuses,
+      [],
+    );
+    assert.equal(
+      await db.applicationStatusHistory.count({ where: { applicationId: id } }),
+      5,
+    );
+    assert.equal((await db.notificationOutbox.count()) - before, 4);
+  } finally {
+    await app.close();
+  }
 });

@@ -15,12 +15,16 @@ export interface CreateApplicationInput {
   candidateComment?: string;
 }
 
-export interface CandidateApplication extends Application {
+export interface CandidateApplicationResult extends Application {
+  canWithdraw: boolean;
+}
+
+export interface CandidateApplication extends CandidateApplicationResult {
   vacancy: Pick<Vacancy, "id" | "title" | "status" | "employer">;
   resume: CandidateResumeSummary | null;
 }
 
-export interface CandidateApplicationDetail extends Application {
+export interface CandidateApplicationDetail extends CandidateApplicationResult {
   vacancy: Omit<Vacancy, "employer">;
   resume: CandidateResumeSummary | null;
   resumeSnapshot: Record<string, unknown> | null;
@@ -32,7 +36,10 @@ export interface EmployerApplication extends Pick<Application, "id" | "status" |
   vacancy: { id: string; title: string; employerId: string };
 }
 
+export type EmployerStatus = Exclude<ApplicationStatus, "WITHDRAWN">;
+
 export interface EmployerApplicationDetail extends Application {
+  allowedStatuses: EmployerStatus[];
   employerComment: string | null;
   candidate: {
     id: string;
@@ -70,7 +77,7 @@ export interface EmployerApplicationQuery {
 }
 
 export interface ApplicationStatusInput {
-  status: ApplicationStatus;
+  status: EmployerStatus;
   comment?: string;
 }
 
@@ -111,18 +118,4 @@ export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
   HIRED: "Принят",
   REJECTED: "Отклонён",
   WITHDRAWN: "Отозван",
-};
-
-export const EMPLOYER_STATUS_TRANSITIONS: Record<
-  ApplicationStatus,
-  ApplicationStatus[]
-> = {
-  NEW: ["VIEWED", "IN_REVIEW"],
-  VIEWED: ["NEW", "IN_REVIEW"],
-  IN_REVIEW: ["VIEWED", "INTERVIEW", "REJECTED"],
-  INTERVIEW: ["OFFER", "REJECTED"],
-  OFFER: ["HIRED", "REJECTED"],
-  HIRED: [],
-  REJECTED: [],
-  WITHDRAWN: [],
 };

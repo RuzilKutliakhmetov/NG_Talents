@@ -42,6 +42,10 @@ export class EmployerApplicationController {
   }
 
   @Get(':applicationId')
+  @ApiOperation({
+    description:
+      'allowedStatuses содержит доступные работодателю переходы. Для завершённого отклика список пуст.',
+  })
   @Roles(UserRole.EMPLOYER)
   getOne(
     @CurrentUser() user: { sub: string; role: UserRole },
@@ -87,6 +91,10 @@ export class EmployerApplicationController {
   }
 
   @Post(':applicationId/status')
+  @ApiOperation({
+    description:
+      'Смена статуса сотрудником компании. Отзыв доступен только кандидату.',
+  })
   @Roles(UserRole.EMPLOYER)
   changeStatus(
     @CurrentUser() user: { sub: string; role: UserRole },

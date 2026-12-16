@@ -1,3 +1,8 @@
+import {
+  canWithdraw,
+  canEmployerTransition,
+  employerTransitions,
+} from './application-status.policy.js';
 import { statusConflict } from '../common/status-write.js';
 import {
   profileVisible,
@@ -25,11 +30,10 @@ import { EmployerApplicationListQueryDto } from './dto/employer-application-list
 import { UpdateApplicationStatusDto } from './dto/update-application-status.dto.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 
-function forCandidate<T extends { employerComment: string | null }>({
-  employerComment: _internal,
-  ...visible
-}: T) {
-  return visible;
+function forCandidate<
+  T extends { employerComment: string | null; status: ApplicationStatus },
+>({ employerComment: _internal, ...visible }: T) {
+  return { ...visible, canWithdraw: canWithdraw(visible.status) };
 }
 
 const candidateResumeSelect = {
@@ -56,51 +60,12 @@ const applicationStatusLabels: Record<ApplicationStatus, string> = {
   [ApplicationStatus.WITHDRAWN]: 'отозван',
 };
 
-const allowedTransitions: Record<ApplicationStatus, ApplicationStatus[]> = {
-  [ApplicationStatus.NEW]: [
-    ApplicationStatus.VIEWED,
-    ApplicationStatus.IN_REVIEW,
-    ApplicationStatus.WITHDRAWN,
-  ],
-  [ApplicationStatus.VIEWED]: [
-    ApplicationStatus.NEW,
-    ApplicationStatus.IN_REVIEW,
-    ApplicationStatus.WITHDRAWN,
-  ],
-  [ApplicationStatus.IN_REVIEW]: [
-    ApplicationStatus.VIEWED,
-    ApplicationStatus.INTERVIEW,
-    ApplicationStatus.REJECTED,
-    ApplicationStatus.WITHDRAWN,
-  ],
-  [ApplicationStatus.INTERVIEW]: [
-    ApplicationStatus.OFFER,
-    ApplicationStatus.REJECTED,
-    ApplicationStatus.WITHDRAWN,
-  ],
-  [ApplicationStatus.OFFER]: [
-    ApplicationStatus.HIRED,
-    ApplicationStatus.REJECTED,
-    ApplicationStatus.WITHDRAWN,
-  ],
-  [ApplicationStatus.HIRED]: [],
-  [ApplicationStatus.REJECTED]: [],
-  [ApplicationStatus.WITHDRAWN]: [],
-};
-
 @Injectable()
 export class ApplicationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
   ) {}
-
-  validateStatusTransition(
-    fromStatus: ApplicationStatus,
-    toStatus: ApplicationStatus,
-  ) {
-    return allowedTransitions[fromStatus]?.includes(toStatus) ?? false;
-  }
 
   async createApplication(
     userId: string,
@@ -366,7 +331,16 @@ export class ApplicationService {
     };
   }
 
-  async withdrawApplication(userId: string, applicationId: string) {
+  async withdrawApplication(
+    userId: string,
+    userRole: UserRole,
+    applicationId: string,
+  ) {
+    if (userRole !== UserRole.CANDIDATE)
+      throw new ForbiddenException({
+        code: 'APPLICATION_ACCESS_DENIED',
+        message: 'Only candidates can withdraw their own applications',
+      });
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
     });
@@ -380,7 +354,7 @@ export class ApplicationService {
         code: 'APPLICATION_ACCESS_DENIED',
         message: 'Application access denied',
       });
-    if (this.isFinalStatus(application.status))
+    if (!canWithdraw(application.status))
       throw new BadRequestException({
         code: 'APPLICATION_WITHDRAW_NOT_ALLOWED',
         message: 'Final application status cannot be withdrawn',
@@ -565,6 +539,7 @@ export class ApplicationService {
     }
     return {
       ...application,
+      allowedStatuses: employerTransitions[application.status],
       resumeSnapshot: this.normalizeResumeSnapshot(application.resumeSnapshot),
       candidate: {
         ...application.candidate,
@@ -761,7 +736,7 @@ export class ApplicationService {
         message: 'Application belongs to another employer',
       });
 
-    if (!this.validateStatusTransition(application.status, dto.status))
+    if (!canEmployerTransition(application.status, dto.status))
       throw new BadRequestException({
         code: 'APPLICATION_INVALID_STATUS_TRANSITION',
         message: `Cannot transition application from ${application.status} to ${dto.status}`,
@@ -854,7 +829,6 @@ export class ApplicationService {
     userRole: UserRole,
     employerId: string,
   ) {
-    if (userRole === UserRole.ADMIN || userRole === UserRole.MODERATOR) return;
     if (userRole !== UserRole.EMPLOYER)
       throw new ForbiddenException({
         code: 'EMPLOYER_ACCESS_DENIED',
@@ -911,13 +885,5 @@ export class ApplicationService {
         })
       : value.educations;
     return { ...value, desiredSalary, educations };
-  }
-
-  private isFinalStatus(status: ApplicationStatus) {
-    return (
-      status === ApplicationStatus.HIRED ||
-      status === ApplicationStatus.REJECTED ||
-      status === ApplicationStatus.WITHDRAWN
-    );
   }
 }

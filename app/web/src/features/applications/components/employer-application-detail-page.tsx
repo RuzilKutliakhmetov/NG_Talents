@@ -10,10 +10,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  APPLICATION_STATUSES,
   APPLICATION_STATUS_LABELS,
-  EMPLOYER_STATUS_TRANSITIONS,
-  type ApplicationStatus,
+  type EmployerStatus,
 } from "@/features/applications/types";
 import {
   useEmployerApplication,
@@ -58,7 +56,7 @@ export function EmployerApplicationDetailPage({
     employerId ?? "",
     applicationId,
   );
-  const [nextStatus, setNextStatus] = useState<ApplicationStatus | "">("");
+  const [nextStatus, setNextStatus] = useState<EmployerStatus | "">("");
   const [comment, setComment] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -102,7 +100,10 @@ export function EmployerApplicationDetailPage({
   }
 
   const application = applicationQuery.data;
-  const allowedStatuses = EMPLOYER_STATUS_TRANSITIONS[application.status];
+  const allowedStatuses = application.allowedStatuses ?? [];
+  const selectedStatus = nextStatus && allowedStatuses.includes(nextStatus)
+    ? nextStatus
+    : "";
   const isWorking =
     markViewedMutation.isPending ||
     statusMutation.isPending ||
@@ -125,11 +126,11 @@ export function EmployerApplicationDetailPage({
   };
 
   const updateStatus = async () => {
-    if (!nextStatus) return;
+    if (!selectedStatus) return;
     if (
-      ["HIRED", "REJECTED"].includes(nextStatus) &&
+      ["HIRED", "REJECTED"].includes(selectedStatus) &&
       !window.confirm(
-        `Изменить статус отклика на «${APPLICATION_STATUS_LABELS[nextStatus]}»?`,
+        `Изменить статус отклика на «${APPLICATION_STATUS_LABELS[selectedStatus]}»?`,
       )
     ) {
       return;
@@ -137,7 +138,7 @@ export function EmployerApplicationDetailPage({
     setActionError(null);
     try {
       const updated = await statusMutation.mutateAsync({
-        status: nextStatus,
+        status: selectedStatus,
         ...(comment.trim() ? { comment: comment.trim() } : {}),
       });
       setNextStatus("");
@@ -237,7 +238,7 @@ export function EmployerApplicationDetailPage({
       <Card className="p-5 sm:p-6">
         <h2 className="text-lg font-semibold">Рассмотрение</h2>
         <div className="mt-4 flex flex-wrap gap-3">
-          {application.status === "NEW" ? (
+          {application.status === "NEW" && allowedStatuses.includes("VIEWED") ? (
             <Button
               variant="outline"
               disabled={isWorking}
@@ -255,14 +256,12 @@ export function EmployerApplicationDetailPage({
               <span className="font-medium">Следующий статус</span>
               <select
                 className="h-10 w-full rounded-md border border-input bg-background px-3"
-                value={nextStatus}
+                value={selectedStatus}
                 onChange={(event) => {
-                  const status = APPLICATION_STATUSES.find(
+                  const status = allowedStatuses.find(
                     (candidateStatus) => candidateStatus === event.target.value,
                   );
-                  setNextStatus(
-                    status && allowedStatuses.includes(status) ? status : "",
-                  );
+                  setNextStatus(status ?? "");
                 }}
               >
                 <option value="">Выберите действие</option>
@@ -287,7 +286,7 @@ export function EmployerApplicationDetailPage({
             </label>
             <Button
               className="self-end"
-              disabled={!nextStatus || isWorking}
+              disabled={!selectedStatus || isWorking}
               onClick={() => void updateStatus()}
             >
               {statusMutation.isPending ? "Сохраняем..." : "Изменить статус"}

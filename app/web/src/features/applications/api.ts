@@ -1,6 +1,7 @@
 import { apiClient } from "@/lib/api/client";
 import type {
   CandidateApplication,
+  CandidateApplicationResult,
   CandidateApplicationDetail,
   CandidateApplicationQuery,
   CreateApplicationInput,
@@ -15,7 +16,7 @@ import type { CandidateResumeSummary } from "@/types/api";
 import type { Application } from "@/types/api";
 
 export async function createApplication(input: CreateApplicationInput) {
-  const { data } = await apiClient.post<Application>(
+  const { data } = await apiClient.post<CandidateApplicationResult>(
     "/applications",
     input,
   );
@@ -39,7 +40,7 @@ export async function getCandidateApplication(id: string) {
 }
 
 export async function withdrawCandidateApplication(id: string) {
-  const { data } = await apiClient.post<Application>(
+  const { data } = await apiClient.post<CandidateApplicationResult>(
     `/applications/${encodeURIComponent(id)}/withdraw`,
   );
   return data;

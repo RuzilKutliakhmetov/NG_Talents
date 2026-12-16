@@ -169,9 +169,7 @@ function CandidateApplicationCard({
 }) {
   const withdrawMutation = useWithdrawCandidateApplication(application.id);
   const vacancyIsPublic = application.vacancy.status === "PUBLISHED";
-  const canWithdraw = !["HIRED", "REJECTED", "WITHDRAWN"].includes(
-    application.status,
-  );
+  const { canWithdraw } = application;
   const employer =
     application.vacancy.employer.shortName ||
     application.vacancy.employer.legalName;

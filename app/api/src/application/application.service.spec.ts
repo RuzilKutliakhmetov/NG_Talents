@@ -1,3 +1,7 @@
+import {
+  canWithdraw,
+  canEmployerTransition,
+} from './application-status.policy.js';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -128,7 +132,7 @@ describe('ApplicationService', () => {
     for (const result of [
       list.items[0],
       await service.getCandidateApplication('c', 'a'),
-      await service.withdrawApplication('c', 'a'),
+      await service.withdrawApplication('c', UserRole.CANDIDATE, 'a'),
     ]) {
       expect(result).not.toHaveProperty('employerComment');
       expect(result.id).toBe('a');
@@ -420,33 +424,53 @@ describe('ApplicationService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('enforces valid status transitions', async () => {
-    const service = new ApplicationService({} as never, notificationsMock());
+  it('checks every employer transition and allows withdrawal only from active states', () => {
+    const expected: Record<ApplicationStatus, string[]> = {
+      NEW: ['VIEWED', 'IN_REVIEW'],
+      VIEWED: ['NEW', 'IN_REVIEW'],
+      IN_REVIEW: ['VIEWED', 'INTERVIEW', 'REJECTED'],
+      INTERVIEW: ['OFFER', 'REJECTED'],
+      OFFER: ['HIRED', 'REJECTED'],
+      HIRED: [],
+      REJECTED: [],
+      WITHDRAWN: [],
+    };
+    for (const from of Object.values(ApplicationStatus)) {
+      expect(canWithdraw(from)).toBe(expected[from].length > 0);
+      for (const to of Object.values(ApplicationStatus)) {
+        expect(canEmployerTransition(from, to), from + ' -> ' + to).toBe(
+          expected[from].includes(to),
+        );
+      }
+    }
+  });
 
-    expect(
-      service.validateStatusTransition(
-        ApplicationStatus.NEW,
-        ApplicationStatus.VIEWED,
-      ),
-    ).toBe(true);
-    expect(
-      service.validateStatusTransition(
-        ApplicationStatus.NEW,
-        ApplicationStatus.HIRED,
-      ),
-    ).toBe(false);
-    expect(
-      service.validateStatusTransition(
-        ApplicationStatus.REJECTED,
-        ApplicationStatus.INTERVIEW,
-      ),
-    ).toBe(false);
-    expect(
-      service.validateStatusTransition(
-        ApplicationStatus.OFFER,
-        ApplicationStatus.HIRED,
-      ),
-    ).toBe(true);
+  it.each([UserRole.ADMIN, UserRole.MODERATOR, UserRole.CANDIDATE])(
+    'does not grant employer rights to %s',
+    async (role) => {
+      const service = new ApplicationService(
+        {} as never,
+        notificationsMock() as never,
+      );
+      await expect(
+        service.changeApplicationStatus('u', role, 'e', 'a', {
+          status: ApplicationStatus.VIEWED,
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        service.markViewed('u', role, 'e', 'a'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    },
+  );
+
+  it('requires candidate role for withdrawal even with a matching user id', async () => {
+    const service = new ApplicationService(
+      {} as never,
+      notificationsMock() as never,
+    );
+    await expect(
+      service.withdrawApplication('c', UserRole.EMPLOYER, 'a'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('queues an in-app notification for the candidate after a status change', async () => {

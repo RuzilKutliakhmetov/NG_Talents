@@ -33,7 +33,7 @@ export class ApplicationController {
   })
   @ApiOperation({
     description:
-      'Ответ кандидату не содержит внутренний комментарий работодателя. Комментарии истории статусов видны обеим сторонам.',
+      'Отклик содержит canWithdraw. Отозвать свой отклик можно до найма, отказа или отзыва.',
   })
   @Roles(UserRole.CANDIDATE)
   create(
@@ -46,7 +46,7 @@ export class ApplicationController {
   @Get('my')
   @ApiOperation({
     description:
-      'Ответ кандидату не содержит внутренний комментарий работодателя. Комментарии истории статусов видны обеим сторонам.',
+      'Отклик содержит canWithdraw. Отозвать свой отклик можно до найма, отказа или отзыва.',
   })
   @Roles(UserRole.CANDIDATE)
   myApplications(
@@ -59,7 +59,7 @@ export class ApplicationController {
   @Get(':id')
   @ApiOperation({
     description:
-      'Ответ кандидату не содержит внутренний комментарий работодателя. Комментарии истории статусов видны обеим сторонам.',
+      'Отклик содержит canWithdraw. Отозвать свой отклик можно до найма, отказа или отзыва.',
   })
   @Roles(UserRole.CANDIDATE)
   getOne(
@@ -72,20 +72,20 @@ export class ApplicationController {
   @Post(':id/withdraw')
   @ApiOperation({
     description:
-      'Ответ кандидату не содержит внутренний комментарий работодателя. Комментарии истории статусов видны обеим сторонам.',
+      'Отклик содержит canWithdraw. Отозвать свой отклик можно до найма, отказа или отзыва.',
   })
   @Roles(UserRole.CANDIDATE)
   withdraw(
     @CurrentUser() user: { sub: string; role: UserRole },
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.service.withdrawApplication(user.sub, id);
+    return this.service.withdrawApplication(user.sub, user.role, id);
   }
 
   @Get(':id/history')
   @ApiOperation({
     description:
-      'Ответ кандидату не содержит внутренний комментарий работодателя. Комментарии истории статусов видны обеим сторонам.',
+      'Комментарии истории статусов видны обеим сторонам. Внутренние заметки работодателя исключены.',
   })
   @Roles(UserRole.CANDIDATE)
   history(

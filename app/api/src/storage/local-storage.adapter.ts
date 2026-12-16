@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import * as fs from 'node:fs';
@@ -15,6 +16,38 @@ export interface LocalStorageOptions {
 export class LocalStorageAdapter implements StoragePort {
   private readonly signingKey = randomBytes(32);
   constructor(private readonly options: LocalStorageOptions) {}
+
+  get target() {
+    return JSON.stringify([
+      'local',
+      hostname(),
+      path.resolve(this.options.rootDir),
+    ]);
+  }
+
+  async *listCandidateKeys(): AsyncGenerator<string> {
+    const root = path.resolve(this.options.rootDir);
+    await fsPromises.access(root, fs.constants.R_OK);
+    const pending = ['candidates'];
+    while (pending.length) {
+      const prefix = pending.pop()!;
+      const dir = path.join(root, prefix);
+      try {
+        const stat = await fsPromises.lstat(dir);
+        if (!stat.isDirectory())
+          throw new Error('Unexpected storage directory');
+        for (const entry of await fsPromises.readdir(dir, {
+          withFileTypes: true,
+        })) {
+          const key = prefix + '/' + entry.name;
+          if (entry.isDirectory()) pending.push(key);
+          else if (entry.isFile()) yield key;
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+  }
 
   async putObject(
     key: string,
@@ -46,14 +79,33 @@ export class LocalStorageAdapter implements StoragePort {
   }
 
   async deleteObject(key: string) {
-    await fsPromises.rm(this.resolveFilePath(key), { force: true });
+    const file = this.resolveFilePath(key);
+    // A disconnected volume must not be mistaken for an already removed file.
+    const root = await fsPromises.realpath(this.options.rootDir);
+    let parent: string;
+    try {
+      parent = await fsPromises.realpath(path.dirname(file));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+    const relative = path.relative(root, parent);
+    if (
+      relative === '..' ||
+      relative.startsWith('..' + path.sep) ||
+      path.isAbsolute(relative)
+    ) {
+      throw new Error('Storage parent is outside the configured directory');
+    }
+    await fsPromises.rm(file, { force: true });
   }
 
   async exists(key: string) {
     try {
       await fsPromises.access(this.resolveFilePath(key));
       return true;
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       return false;
     }
   }

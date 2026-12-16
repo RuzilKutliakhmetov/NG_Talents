@@ -48,8 +48,12 @@ function resumeMock(overrides: Record<string, unknown> = {}) {
 
 describe('ResumeService', () => {
   it('creates metadata using the current user profile', async () => {
-    const tx = { resume: { create: vi.fn().mockResolvedValue(resumeMock()) } };
+    const tx = {
+      storageCleanup: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      resume: { create: vi.fn().mockResolvedValue(resumeMock()) },
+    };
     const prisma = {
+      storageCleanup: { create: vi.fn().mockResolvedValue({ id: 'job' }) },
       candidateProfile: {
         upsert: vi.fn().mockResolvedValue(profileMock()),
       },
@@ -349,19 +353,27 @@ describe('ResumeService', () => {
     const prisma = {
       resume: {
         findFirst: vi.fn().mockResolvedValue(resumeMock()),
-        delete: vi.fn().mockResolvedValue(resumeMock()),
+        delete: vi.fn().mockResolvedValue(resumeMock({ storageKey: null })),
       },
+      $transaction: vi.fn(),
       application: {
         count: vi.fn().mockResolvedValue(0),
       },
     };
     const service = new ResumeService(prisma as never, storageMock as never);
 
+    prisma.$transaction.mockImplementation((callback) => callback(prisma));
     await expect(service.remove('user-1', 'resume-1')).resolves.toEqual({
       success: true,
     });
     expect(prisma.resume.delete).toHaveBeenCalledWith({
-      where: { id: 'resume-1' },
+      where: {
+        id: 'resume-1',
+        userId: 'user-1',
+        status: 'DRAFT',
+        applications: { none: {} },
+      },
+      select: { storageKey: true },
     });
   });
 

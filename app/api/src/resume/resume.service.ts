@@ -1,9 +1,11 @@
 import {
+  uploadWithMetadata,
+  queueDeletion,
+} from '../storage/storage-lifecycle.js';
+import {
   BadRequestException,
   ConflictException,
   Injectable,
-  InternalServerErrorException,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, ResumeStatus } from '../generated/prisma/client.js';
@@ -54,8 +56,6 @@ const resumeInclude = {
 
 @Injectable()
 export class ResumeService {
-  private readonly logger = new Logger(ResumeService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
@@ -83,22 +83,12 @@ export class ResumeService {
     const uploaded = validateUploadedFile(file);
     const profile = await this.findCandidateProfile(userId);
     const storageKey = createStorageKey('resume', userId, uploaded.extension);
-    try {
-      await this.storage.putObject(
-        storageKey,
-        uploaded.buffer,
-        uploaded.mimeType,
-        uploaded.sizeBytes,
-      );
-    } catch {
-      throw new InternalServerErrorException({
-        code: 'STORAGE_UPLOAD_FAILED',
-        message: 'File upload failed',
-      });
-    }
-
-    try {
-      return await this.prisma.$transaction(async (tx) => {
+    return uploadWithMetadata(
+      this.prisma,
+      this.storage,
+      storageKey,
+      uploaded,
+      async (tx) => {
         if (dto.isPrimary)
           await tx.resume.updateMany({
             where: { candidateProfileId: profile.id, isPrimary: true },
@@ -118,11 +108,8 @@ export class ResumeService {
           },
           select: safeResumeSelect,
         });
-      });
-    } catch (error) {
-      await this.removeUploadedObject(storageKey);
-      throw error;
-    }
+      },
+    );
   }
 
   async get(userId: string, resumeId: string) {
@@ -548,23 +535,27 @@ export class ResumeService {
           'Resume cannot be deleted because it is used in application history',
       });
     }
-    if (resume.storageKey) {
-      try {
-        if (await this.storage.exists(resume.storageKey)) {
-          await this.storage.deleteObject(resume.storageKey);
-        }
-      } catch (error) {
-        this.logger.warn(
-          `Resume storage delete failed for ${resumeId}: ${this.errorName(error)}`,
-        );
-        throw new InternalServerErrorException({
-          code: 'RESUME_DELETE_FAILED',
-          message: 'Resume could not be deleted',
+    await this.prisma.$transaction(async (tx) => {
+      const removed = await tx.resume
+        .delete({
+          where: {
+            id: resumeId,
+            userId,
+            status: ResumeStatus.DRAFT,
+            applications: { none: {} },
+          },
+          select: { storageKey: true },
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2025'
+          )
+            throw new ConflictException('Record changed before deletion');
+          throw error;
         });
-      }
-    }
-
-    await this.prisma.resume.delete({ where: { id: resumeId } });
+      await queueDeletion(tx, this.storage, removed.storageKey, userId);
+    });
     return { success: true };
   }
 
@@ -880,19 +871,5 @@ export class ResumeService {
         message: 'Resume not found',
       });
     return resume;
-  }
-
-  private async removeUploadedObject(storageKey: string) {
-    try {
-      await this.storage.deleteObject(storageKey);
-    } catch (error) {
-      this.logger.warn(
-        `Storage cleanup failed after resume metadata error for key ${storageKey}: ${this.errorName(error)}`,
-      );
-    }
-  }
-
-  private errorName(error: unknown) {
-    return error instanceof Error ? error.name : 'UnknownError';
   }
 }

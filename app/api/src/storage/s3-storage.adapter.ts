@@ -1,6 +1,7 @@
 import {
   CreateBucketCommand,
   HeadBucketCommand,
+  ListObjectsV2Command,
   HeadObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
@@ -53,6 +54,32 @@ export class S3StorageAdapter implements StoragePort {
         if (!this.isBucketAlreadyExists(createError)) throw createError;
       }
     }
+  }
+
+  get target() {
+    return JSON.stringify([
+      's3',
+      this.options.endpoint,
+      this.options.bucket,
+      this.options.region,
+    ]);
+  }
+  async *listCandidateKeys(): AsyncGenerator<string> {
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.options.bucket,
+          Prefix: 'candidates/',
+          ContinuationToken: token,
+        }),
+      );
+      for (const entry of page.Contents ?? [])
+        if (entry.Key && !entry.Key.endsWith('/')) yield entry.Key;
+      if (page.IsTruncated && !page.NextContinuationToken)
+        throw new Error('Missing S3 continuation token');
+      token = page.NextContinuationToken;
+    } while (token);
   }
 
   async putObject(

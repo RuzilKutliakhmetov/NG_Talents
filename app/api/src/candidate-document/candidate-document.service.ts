@@ -1,8 +1,12 @@
 import {
+  uploadWithMetadata,
+  queueDeletion,
+} from '../storage/storage-lifecycle.js';
+import { Prisma } from '../generated/prisma/client.js';
+import {
   BadRequestException,
   Injectable,
-  InternalServerErrorException,
-  Logger,
+  ConflictException,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -40,8 +44,6 @@ const documentStorageSelect = {
 
 @Injectable()
 export class CandidateDocumentService {
-  private readonly logger = new Logger(CandidateDocumentService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
@@ -71,40 +73,29 @@ export class CandidateDocumentService {
       uploaded.extension,
     );
 
-    try {
-      await this.storage.putObject(
-        storageKey,
-        uploaded.buffer,
-        uploaded.mimeType,
-        uploaded.sizeBytes,
-      );
-    } catch {
-      throw new InternalServerErrorException({
-        code: 'STORAGE_UPLOAD_FAILED',
-        message: 'File upload failed',
-      });
-    }
-
-    try {
-      return await this.prisma.candidateDocument.create({
-        data: {
-          userId,
-          candidateProfileId: profile.id,
-          type: dto.type,
-          title: dto.title.trim(),
-          storageKey,
-          originalName: uploaded.originalName,
-          mimeType: uploaded.mimeType,
-          sizeBytes: uploaded.sizeBytes,
-          issuedAt: dto.issuedAt ? new Date(dto.issuedAt) : undefined,
-          expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
-        },
-        select: safeDocumentSelect,
-      });
-    } catch (error) {
-      await this.removeUploadedObject(storageKey);
-      throw error;
-    }
+    return uploadWithMetadata(
+      this.prisma,
+      this.storage,
+      storageKey,
+      uploaded,
+      async (tx) => {
+        return tx.candidateDocument.create({
+          data: {
+            userId,
+            candidateProfileId: profile.id,
+            type: dto.type,
+            title: dto.title.trim(),
+            storageKey,
+            originalName: uploaded.originalName,
+            mimeType: uploaded.mimeType,
+            sizeBytes: uploaded.sizeBytes,
+            issuedAt: dto.issuedAt ? new Date(dto.issuedAt) : undefined,
+            expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
+          },
+          select: safeDocumentSelect,
+        });
+      },
+    );
   }
 
   async get(userId: string, documentId: string) {
@@ -160,22 +151,23 @@ export class CandidateDocumentService {
   }
 
   async remove(userId: string, documentId: string) {
-    const document = await this.findOwned(userId, documentId);
-    try {
-      if (await this.storage.exists(document.storageKey)) {
-        await this.storage.deleteObject(document.storageKey);
-      }
-    } catch (error) {
-      this.logger.warn(
-        `Document storage delete failed for ${documentId}: ${this.errorName(error)}`,
-      );
-      throw new InternalServerErrorException({
-        code: 'DOCUMENT_DELETE_FAILED',
-        message: 'Document could not be deleted',
-      });
-    }
-
-    await this.prisma.candidateDocument.delete({ where: { id: documentId } });
+    await this.findOwned(userId, documentId);
+    await this.prisma.$transaction(async (tx) => {
+      const removed = await tx.candidateDocument
+        .delete({
+          where: { id: documentId, userId },
+          select: { storageKey: true },
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2025'
+          )
+            throw new ConflictException('Record changed before deletion');
+          throw error;
+        });
+      await queueDeletion(tx, this.storage, removed.storageKey, userId);
+    });
     return { success: true };
   }
 
@@ -212,19 +204,5 @@ export class CandidateDocumentService {
   private validateDates(issuedAt?: string, expiresAt?: string) {
     if (issuedAt && expiresAt && new Date(issuedAt) > new Date(expiresAt))
       throw new BadRequestException('issuedAt must not exceed expiresAt');
-  }
-
-  private async removeUploadedObject(storageKey: string) {
-    try {
-      await this.storage.deleteObject(storageKey);
-    } catch (error) {
-      this.logger.warn(
-        `Storage cleanup failed after document metadata error for key ${storageKey}: ${this.errorName(error)}`,
-      );
-    }
-  }
-
-  private errorName(error: unknown) {
-    return error instanceof Error ? error.name : 'UnknownError';
   }
 }

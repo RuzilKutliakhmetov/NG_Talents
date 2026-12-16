@@ -3,6 +3,8 @@ import { Readable } from 'node:stream';
 export type StorageObjectBody = Uint8Array | Readable;
 
 export interface StoragePort {
+  readonly target: string;
+  listCandidateKeys(): AsyncIterable<string>;
   putObject(
     key: string,
     body: StorageObjectBody,

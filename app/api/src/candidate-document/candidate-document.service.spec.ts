@@ -19,6 +19,7 @@ const file = {
   mimetype: 'application/pdf',
 };
 const storageMock = {
+  target: 'test',
   putObject: vi.fn().mockResolvedValue(undefined),
   deleteObject: vi.fn().mockResolvedValue(undefined),
   exists: vi.fn().mockResolvedValue(true),
@@ -26,6 +27,21 @@ const storageMock = {
     .fn()
     .mockResolvedValue('https://signed.example/download'),
 };
+
+function withQueue<T extends object>(models: T) {
+  const storageCleanup = {
+    create: vi.fn().mockResolvedValue({ id: 'job' }),
+    deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+    upsert: vi.fn(),
+  };
+  const tx = { ...models, storageCleanup };
+  return {
+    ...tx,
+    $transaction: vi.fn((callback: (client: typeof tx) => unknown) =>
+      callback(tx),
+    ),
+  };
+}
 
 function documentMock(overrides: Record<string, unknown> = {}) {
   return {
@@ -47,12 +63,12 @@ function documentMock(overrides: Record<string, unknown> = {}) {
 
 describe('CandidateDocumentService', () => {
   it('uploads metadata with current user and profile ownership', async () => {
-    const prisma = {
+    const prisma = withQueue({
       candidateProfile: {
         findUnique: vi.fn().mockResolvedValue({ id: 'profile-1' }),
       },
       candidateDocument: { create: vi.fn().mockResolvedValue(documentMock()) },
-    };
+    });
     const service = new CandidateDocumentService(
       prisma as never,
       storageMock as never,
@@ -120,13 +136,13 @@ describe('CandidateDocumentService', () => {
   });
 
   it('updates and deletes only owned metadata', async () => {
-    const prisma = {
+    const prisma = withQueue({
       candidateDocument: {
         findFirst: vi.fn().mockResolvedValue(documentMock()),
         update: vi.fn().mockResolvedValue(documentMock({ title: 'Updated' })),
         delete: vi.fn().mockResolvedValue(documentMock()),
       },
-    };
+    });
     const service = new CandidateDocumentService(
       prisma as never,
       storageMock as never,
@@ -141,15 +157,15 @@ describe('CandidateDocumentService', () => {
     ).not.toHaveProperty('storageKey');
   });
 
-  it('cleans uploaded object when DB create fails', async () => {
-    const prisma = {
+  it('schedules cleanup when DB create fails', async () => {
+    const prisma = withQueue({
       candidateProfile: {
         findUnique: vi.fn().mockResolvedValue({ id: 'profile-1' }),
       },
       candidateDocument: {
         create: vi.fn().mockRejectedValue(new Error('db failed')),
       },
-    };
+    });
     const service = new CandidateDocumentService(
       prisma as never,
       storageMock as never,
@@ -157,18 +173,19 @@ describe('CandidateDocumentService', () => {
     await expect(service.create('user-1', input, file)).rejects.toThrow(
       'db failed',
     );
-    expect(storageMock.deleteObject).toHaveBeenCalledWith(
-      expect.stringMatching(/^candidates\/user-1\/candidate-document\//),
+    expect(prisma.storageCleanup.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'job' } }),
     );
+    expect(storageMock.deleteObject).not.toHaveBeenCalled();
   });
 
   it('rejects storage upload failure', async () => {
-    const prisma = {
+    const prisma = withQueue({
       candidateProfile: {
         findUnique: vi.fn().mockResolvedValue({ id: 'profile-1' }),
       },
       candidateDocument: { create: vi.fn() },
-    };
+    });
     const storage = {
       putObject: vi.fn().mockRejectedValue(new Error('storage down')),
       deleteObject: vi.fn(),

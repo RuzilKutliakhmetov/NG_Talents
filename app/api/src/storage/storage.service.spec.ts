@@ -4,6 +4,8 @@ import { StorageService } from './storage.service.js';
 describe('StorageService', () => {
   it('delegates storage operations', async () => {
     const adapter = {
+      target: 'test',
+      listCandidateKeys: vi.fn(),
       putObject: vi.fn().mockResolvedValue(undefined),
       getObject: vi.fn().mockResolvedValue(new Uint8Array([1])),
       deleteObject: vi.fn().mockResolvedValue(undefined),

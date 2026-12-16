@@ -27,6 +27,32 @@ function adapterWithSend(
 }
 
 describe('S3StorageAdapter', () => {
+  it('lists every page under candidates and omits directory markers', async () => {
+    const { adapter, send } = adapterWithSend([
+      {
+        kind: 'resolve',
+        value: {
+          Contents: [{ Key: 'candidates/' }, { Key: 'candidates/a' }],
+          IsTruncated: true,
+          NextContinuationToken: 'next',
+        },
+      },
+      { kind: 'resolve', value: { Contents: [{ Key: 'candidates/b' }] } },
+    ]);
+    const keys = [];
+    for await (const key of adapter.listCandidateKeys()) keys.push(key);
+    expect(keys).toEqual(['candidates/a', 'candidates/b']);
+    expect(send.mock.calls[1][0].input).toMatchObject({
+      Prefix: 'candidates/',
+      ContinuationToken: 'next',
+    });
+  });
+  it('propagates S3 deletion failure so cleanup can retry', async () => {
+    const { adapter } = adapterWithSend([
+      { kind: 'reject', value: new Error('offline') },
+    ]);
+    await expect(adapter.deleteObject('key')).rejects.toThrow('offline');
+  });
   it('delegates put, delete, exists and health with bucket configuration', async () => {
     const { adapter, send } = adapterWithSend([
       { kind: 'resolve', value: {} },

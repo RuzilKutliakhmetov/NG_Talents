@@ -877,6 +877,7 @@ model Resume {
   @@index([isPrimary])
   @@index([status])
   @@index([isPublic])
+  @@index([storageKey])
   @@map("resumes")
 }
 
@@ -1027,6 +1028,7 @@ model CandidateDocument {
   @@index([type])
   @@index([verificationStatus])
   @@index([expiresAt])
+  @@index([storageKey])
   @@map("candidate_documents")
 }
 
@@ -1209,4 +1211,16 @@ model AuditLog {
   @@index([action])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+model StorageCleanup {
+  id          String   @id @default(uuid())
+  target      String
+  storageKey  String
+  attempts    Int      @default(0)
+  availableAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  @@index([target, availableAt])
+  @@map("storage_cleanup")
 }

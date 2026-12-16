@@ -6,6 +6,13 @@ import type { StorageObjectBody, StoragePort } from './storage.interface.js';
 export class StorageService implements StoragePort {
   constructor(@Inject(STORAGE_PORT) private readonly storage: StoragePort) {}
 
+  get target() {
+    return this.storage.target;
+  }
+  listCandidateKeys() {
+    return this.storage.listCandidateKeys();
+  }
+
   putObject(
     key: string,
     body: StorageObjectBody,

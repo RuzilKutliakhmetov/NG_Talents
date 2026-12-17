@@ -31,11 +31,6 @@ import {
 import type {
   CandidateProfile,
   EmploymentType,
-  ResumeCertification,
-  ResumeEducation,
-  ResumeExperience,
-  ResumeLanguage,
-  ResumePortfolioLink,
   ResumeSkill,
   StructuredResume,
   StructuredResumeInput,
@@ -49,7 +44,7 @@ interface ResumeEditorPageProps {
 export function ResumeEditorPage({ id }: ResumeEditorPageProps) {
   const router = useRouter();
   const resumeQuery = useStructuredResume(id ?? "");
-  const profileQuery = useCandidateProfile();
+  const profileQuery = useCandidateProfile(!id);
   const create = useCreateStructuredResume();
   const update = useUpdateStructuredResume(id ?? "");
 
@@ -76,6 +71,7 @@ export function ResumeEditorPage({ id }: ResumeEditorPageProps) {
 
   return (
     <ResumeEditorForm
+      key={id ?? "new"}
       resumeId={id}
       resume={id ? resumeQuery.data : undefined}
       profile={!id ? profileQuery.data : undefined}
@@ -133,50 +129,8 @@ function ResumeEditorForm({
   const [city, setCity] = useState(resume?.city ?? profile?.city ?? "");
   const [isPublic, setIsPublic] = useState(resume?.isPublic ?? true);
 
-  const profileExperiences = (profile?.experiences ?? []).map((item) => ({
-    ...item,
-    startDate: item.startDate,
-    endDate: item.endDate,
-  }));
-  const profileEducations = (profile?.educations ?? []).map((item) => ({
-    ...item,
-  }));
-  const profileCertifications = (profile?.certifications ?? []).map((item) => ({
-    id: item.id,
-    name: item.name,
-    issuer: item.issuer,
-    issuedAt: item.issuedAt,
-    expiresAt: item.expiresAt,
-    url: null,
-    sortOrder: 0,
-  }));
-  const profileLanguages = (profile?.languages ?? []).map((item) => ({
-    ...item,
-  }));
-  const profilePortfolio = (profile?.portfolioLinks ?? []).map((item) => ({
-    ...item,
-  }));
-  const [experiences, setExperiences] = useState<ResumeExperience[]>(
-    resume?.experiences ?? profileExperiences,
-  );
-  const [educations, setEducations] = useState<ResumeEducation[]>(
-    resume?.educations ?? profileEducations,
-  );
   const [skills, setSkills] = useState<ResumeSkill[]>(resume?.skills ?? []);
-  const [languages, setLanguages] = useState<ResumeLanguage[]>(
-    resume?.languages ?? profileLanguages,
-  );
-  const [certifications, setCertifications] = useState<ResumeCertification[]>(
-    resume?.certifications ?? profileCertifications,
-  );
-  const [portfolioLinks, setPortfolioLinks] = useState<ResumePortfolioLink[]>(
-    resume?.portfolioLinks ?? profilePortfolio,
-  );
   const [skillDraft, setSkillDraft] = useState("");
-  const [languageDraft, setLanguageDraft] = useState("");
-  const [languageLevel, setLanguageLevel] =
-    useState<ResumeLanguage["level"]>("B1");
-
   const currentValue = useMemo(
     () =>
       JSON.stringify({
@@ -251,15 +205,13 @@ function ResumeEditorForm({
       toast.error(normalizeApiError(error).message);
     }
   };
-  const notifyProfileEditLocation = () =>
-    toast.info("Измените эти данные в разделе «Профиль».");
-
-  const stripIds = <T extends { id: string }>(items: T[]) =>
-    items.map((item) => {
-      const copy = { ...item };
-      delete (copy as Partial<T>).id;
-      return copy;
-    });
+  const skillInput = () =>
+    skills.map(({ name, category, level }, sortOrder) => ({
+      name,
+      category,
+      level,
+      sortOrder,
+    }));
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -273,7 +225,7 @@ function ResumeEditorForm({
     }
     void onSave({
       ...mainInput(),
-      skills: stripIds(skills),
+      skills: skillInput(),
     });
   };
 
@@ -440,55 +392,15 @@ function ResumeEditorForm({
         </Card>
       ) : null}
 
-      <fieldset
-        disabled
-        className="space-y-5 rounded-lg border p-4"
-        aria-label="Информация профиля только для чтения"
-      >
-        <legend className="px-2 text-sm font-medium">
-          Данные из профиля — редактируются в разделе «Профиль»
-        </legend>
-        <ExperienceSection
-          items={experiences}
-          setItems={setExperiences}
-          onSave={notifyProfileEditLocation}
-          pending={update.isPending}
-        />
-        <EducationSection
-          items={educations}
-          setItems={setEducations}
-          onSave={notifyProfileEditLocation}
-          pending={update.isPending}
-        />
-        <LanguagesSection
-          items={languages}
-          setItems={setLanguages}
-          draft={languageDraft}
-          setDraft={setLanguageDraft}
-          level={languageLevel}
-          setLevel={setLanguageLevel}
-          onSave={notifyProfileEditLocation}
-          pending={update.isPending}
-        />
-        <CertificationSection
-          items={certifications}
-          setItems={setCertifications}
-          onSave={notifyProfileEditLocation}
-          pending={update.isPending}
-        />
-        <PortfolioSection
-          items={portfolioLinks}
-          setItems={setPortfolioLinks}
-          onSave={notifyProfileEditLocation}
-          pending={update.isPending}
-        />
-      </fieldset>
+      {resume || profile ? (
+        <ProfileSections source={resume ?? profile!} />
+      ) : null}
       <SkillsSection
         items={skills}
         setItems={setSkills}
         draft={skillDraft}
         setDraft={setSkillDraft}
-        onSave={() => saveSection({ skills: stripIds(skills) })}
+        onSave={() => saveSection({ skills: skillInput() })}
         pending={update.isPending}
       />
     </main>
@@ -504,346 +416,132 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function ExperienceSection({
-  items,
-  setItems,
-  onSave,
-  pending,
+function ProfileSection({
+  title,
+  children,
 }: {
-  items: ResumeExperience[];
-  setItems: Dispatch<SetStateAction<ResumeExperience[]>>;
-  onSave: () => void;
-  pending: boolean;
+  title: string;
+  children: ReactNode[];
 }) {
-  const updateItem = (index: number, patch: Partial<ResumeExperience>) =>
-    setItems((current) =>
-      current.map((item, itemIndex) =>
-        itemIndex === index ? { ...item, ...patch } : item,
-      ),
-    );
   return (
     <Card>
-      <CardHeader className="sm:flex-row sm:items-center sm:justify-between">
-        <CardTitle>Опыт работы</CardTitle>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            setItems((current) => [
-              ...current,
-              {
-                id: crypto.randomUUID(),
-                companyName: "",
-                position: "",
-                startDate: "",
-                endDate: null,
-                isCurrent: false,
-                description: null,
-                achievements: null,
-                technologies: [],
-                sortOrder: current.length,
-              },
-            ])
-          }
-        >
-          Добавить опыт
-        </Button>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
-        {items.map((item, index) => (
-          <div key={item.id} className="grid gap-3 rounded-lg border p-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                value={item.companyName}
-                placeholder="Компания"
-                onChange={(event) =>
-                  updateItem(index, { companyName: event.currentTarget.value })
-                }
-              />
-              <Input
-                value={item.position}
-                placeholder="Должность"
-                onChange={(event) =>
-                  updateItem(index, { position: event.currentTarget.value })
-                }
-              />
-              <Input
-                type="date"
-                value={item.startDate.slice(0, 10)}
-                onChange={(event) =>
-                  updateItem(index, { startDate: event.currentTarget.value })
-                }
-              />
-              <Input
-                type="date"
-                value={item.endDate?.slice(0, 10) ?? ""}
-                disabled={item.isCurrent}
-                onChange={(event) =>
-                  updateItem(index, {
-                    endDate: event.currentTarget.value || null,
-                  })
-                }
-              />
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={item.isCurrent}
-                onCheckedChange={(checked) =>
-                  updateItem(index, {
-                    isCurrent: Boolean(checked),
-                    endDate: checked ? null : item.endDate,
-                  })
-                }
-              />
-              Текущее место работы
-            </label>
-            <Textarea
-              value={item.description ?? ""}
-              placeholder="Обязанности"
-              onChange={(event) =>
-                updateItem(index, { description: event.currentTarget.value })
-              }
-            />
-            <Textarea
-              value={item.achievements ?? ""}
-              placeholder="Достижения"
-              onChange={(event) =>
-                updateItem(index, { achievements: event.currentTarget.value })
-              }
-            />
-            <Input
-              value={item.technologies.join(", ")}
-              placeholder="Технологии через запятую"
-              onChange={(event) =>
-                updateItem(index, {
-                  technologies: event.currentTarget.value
-                    .split(",")
-                    .map((value) => value.trim())
-                    .filter(Boolean),
-                })
-              }
-            />
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={index === 0}
-                onClick={() =>
-                  setItems((current) => {
-                    const next = [...current];
-                    [next[index - 1], next[index]] = [
-                      next[index],
-                      next[index - 1],
-                    ];
-                    return next.map((entry, sortOrder) => ({
-                      ...entry,
-                      sortOrder,
-                    }));
-                  })
-                }
-              >
-                Выше
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={index === items.length - 1}
-                onClick={() =>
-                  setItems((current) => {
-                    const next = [...current];
-                    [next[index], next[index + 1]] = [
-                      next[index + 1],
-                      next[index],
-                    ];
-                    return next.map((entry, sortOrder) => ({
-                      ...entry,
-                      sortOrder,
-                    }));
-                  })
-                }
-              >
-                Ниже
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() =>
-                  setItems((current) =>
-                    current.filter((_, itemIndex) => itemIndex !== index),
-                  )
-                }
-              >
-                Удалить
-              </Button>
-            </div>
-          </div>
-        ))}
-        {items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Опыт работы не добавлен.
-          </p>
-        ) : null}
-        <div className="flex justify-end">
-          <Button type="button" disabled={pending} onClick={onSave}>
-            Сохранить опыт
-          </Button>
-        </div>
+      <CardContent className="space-y-3 text-sm">
+        {children.length ? (
+          children
+        ) : (
+          <p className="text-muted-foreground">В профиле пока нет записей.</p>
+        )}
       </CardContent>
     </Card>
   );
 }
 
-function EducationSection({
-  items,
-  setItems,
-  onSave,
-  pending,
+function period(start: string | null, end: string | null, ongoing?: string) {
+  const format = (date: string) =>
+    date.slice(0, 10).split("-").reverse().join(".");
+  return [start && format(start), ongoing || (end && format(end))]
+    .filter(Boolean)
+    .join(" — ");
+}
+
+function ProfileSections({
+  source,
 }: {
-  items: ResumeEducation[];
-  setItems: Dispatch<SetStateAction<ResumeEducation[]>>;
-  onSave: () => void;
-  pending: boolean;
+  source: CandidateProfile | StructuredResume;
 }) {
-  const updateItem = (index: number, patch: Partial<ResumeEducation>) =>
-    setItems((current) =>
-      current.map((item, itemIndex) =>
-        itemIndex === index ? { ...item, ...patch } : item,
-      ),
-    );
   return (
-    <Card>
-      <CardHeader className="sm:flex-row sm:items-center sm:justify-between">
-        <CardTitle>Образование</CardTitle>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            setItems((current) => [
-              ...current,
-              {
-                id: crypto.randomUUID(),
-                institution: "",
-                faculty: null,
-                specialization: "",
-                degree: null,
-                startDate: null,
-                endDate: null,
-                isIncomplete: false,
-                description: null,
-                sortOrder: current.length,
-              },
-            ])
-          }
+    <section
+      aria-label="Данные из профиля"
+      className="space-y-4 [overflow-wrap:anywhere]"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Данные из профиля</h2>
+        <Link
+          className="text-sm underline underline-offset-4"
+          href="/candidate/profile"
         >
-          Добавить образование
-        </Button>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {items.map((item, index) => (
-          <div key={item.id} className="grid gap-3 rounded-lg border p-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                value={item.institution}
-                placeholder="Учебное заведение"
-                onChange={(event) =>
-                  updateItem(index, { institution: event.currentTarget.value })
-                }
-              />
-              <Input
-                value={item.faculty ?? ""}
-                placeholder="Факультет"
-                onChange={(event) =>
-                  updateItem(index, { faculty: event.currentTarget.value })
-                }
-              />
-              <Input
-                value={item.specialization}
-                placeholder="Специальность"
-                onChange={(event) =>
-                  updateItem(index, {
-                    specialization: event.currentTarget.value,
-                  })
-                }
-              />
-              <Input
-                value={item.degree ?? ""}
-                placeholder="Уровень образования"
-                onChange={(event) =>
-                  updateItem(index, { degree: event.currentTarget.value })
-                }
-              />
-              <Input
-                type="date"
-                value={item.startDate?.slice(0, 10) ?? ""}
-                onChange={(event) =>
-                  updateItem(index, {
-                    startDate: event.currentTarget.value || null,
-                  })
-                }
-              />
-              <Input
-                type="date"
-                value={item.endDate?.slice(0, 10) ?? ""}
-                disabled={item.isIncomplete}
-                onChange={(event) =>
-                  updateItem(index, {
-                    endDate: event.currentTarget.value || null,
-                  })
-                }
-              />
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={item.isIncomplete}
-                onCheckedChange={(checked) =>
-                  updateItem(index, {
-                    isIncomplete: Boolean(checked),
-                    endDate: checked ? null : item.endDate,
-                  })
-                }
-              />
-              Незавершённое образование
-            </label>
-            <Textarea
-              value={item.description ?? ""}
-              placeholder="Дополнительная информация"
-              onChange={(event) =>
-                updateItem(index, { description: event.currentTarget.value })
-              }
-            />
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() =>
-                  setItems((current) =>
-                    current.filter((_, itemIndex) => itemIndex !== index),
-                  )
-                }
-              >
-                Удалить
-              </Button>
-            </div>
-          </div>
+          Редактировать профиль
+        </Link>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Изменения этих разделов в профиле появятся во всех электронных резюме и
+        в новых откликах.
+      </p>
+      <ProfileSection title="Опыт работы">
+        {source.experiences.map((item) => (
+          <article key={item.id} className="space-y-1 whitespace-pre-line">
+            <h3 className="font-medium">
+              {item.position} · {item.companyName}
+            </h3>
+            <p className="text-muted-foreground">
+              {period(
+                item.startDate,
+                item.endDate,
+                item.isCurrent ? "по настоящее время" : undefined,
+              )}
+            </p>
+            {item.description && <p>{item.description}</p>}
+            {item.achievements && <p>{item.achievements}</p>}
+            {item.technologies.length > 0 && (
+              <p>{item.technologies.join(", ")}</p>
+            )}
+          </article>
         ))}
-        {items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Образование не добавлено.
+      </ProfileSection>
+      <ProfileSection title="Образование">
+        {source.educations.map((item) => (
+          <article key={item.id} className="space-y-1 whitespace-pre-line">
+            <h3 className="font-medium">{item.institution}</h3>
+            <p>
+              {[item.faculty, item.specialization, item.degree]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+            <p className="text-muted-foreground">
+              {period(
+                item.startDate,
+                item.endDate,
+                item.isIncomplete ? "не завершено" : undefined,
+              )}
+            </p>
+            {item.description && <p>{item.description}</p>}
+          </article>
+        ))}
+      </ProfileSection>
+      <ProfileSection title="Иностранные языки">
+        {source.languages.map((item) => (
+          <p key={item.id}>
+            {item.name} · {item.level === "NATIVE" ? "Родной" : item.level}
           </p>
-        ) : null}
-        <div className="flex justify-end">
-          <Button type="button" disabled={pending} onClick={onSave}>
-            Сохранить образование
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+        ))}
+      </ProfileSection>
+      <ProfileSection title="Сертификаты и курсы">
+        {source.certifications.map((item) => (
+          <article key={item.id} className="space-y-1">
+            <h3 className="font-medium">{item.name}</h3>
+            {item.issuer && <p>{item.issuer}</p>}
+            <p className="text-muted-foreground">
+              {period(item.issuedAt, item.expiresAt)}
+            </p>
+          </article>
+        ))}
+      </ProfileSection>
+      <ProfileSection title="Портфолио">
+        {source.portfolioLinks.map((item) => (
+          <article key={item.id} className="space-y-1 whitespace-pre-line">
+            <h3 className="font-medium">{item.title}</h3>
+            <p>{item.url}</p>
+            {item.description && <p>{item.description}</p>}
+            {item.technologies.length > 0 && (
+              <p>{item.technologies.join(", ")}</p>
+            )}
+          </article>
+        ))}
+      </ProfileSection>
+    </section>
   );
 }
 
@@ -908,18 +606,19 @@ function SkillsSection({
                 aria-label={`Уровень навыка ${item.name}`}
                 className="h-7 rounded border bg-background px-1 text-xs"
                 value={item.level ?? ""}
-                onChange={(event) =>
+                onChange={(event) => {
+                  const level = event.currentTarget.value || null;
                   setItems((current) =>
                     current.map((entry, itemIndex) =>
                       itemIndex === index
                         ? {
                             ...entry,
-                            level: event.currentTarget.value || null,
+                            level,
                           }
                         : entry,
                     ),
-                  )
-                }
+                  );
+                }}
               >
                 <option value="">Уровень</option>
                 <option value="BEGINNER">Начальный</option>
@@ -945,366 +644,6 @@ function SkillsSection({
         <div className="flex justify-end">
           <Button type="button" disabled={pending} onClick={onSave}>
             Сохранить навыки
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function LanguagesSection({
-  items,
-  setItems,
-  draft,
-  setDraft,
-  level,
-  setLevel,
-  onSave,
-  pending,
-}: {
-  items: ResumeLanguage[];
-  setItems: Dispatch<SetStateAction<ResumeLanguage[]>>;
-  draft: string;
-  setDraft: Dispatch<SetStateAction<string>>;
-  level: ResumeLanguage["level"];
-  setLevel: Dispatch<SetStateAction<ResumeLanguage["level"]>>;
-  onSave: () => void;
-  pending: boolean;
-}) {
-  const add = () => {
-    const name = draft.trim();
-    if (!name) return;
-    if (items.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
-      toast.error("Такой язык уже добавлен.");
-      return;
-    }
-    setItems((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        name,
-        level,
-        sortOrder: current.length,
-      },
-    ]);
-    setDraft("");
-  };
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Иностранные языки</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-2 sm:grid-cols-[1fr_12rem_auto]">
-          <Input
-            value={draft}
-            placeholder="Язык"
-            onChange={(event) => setDraft(event.currentTarget.value)}
-          />
-          <select
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-            value={level}
-            onChange={(event) =>
-              setLevel(event.currentTarget.value as ResumeLanguage["level"])
-            }
-          >
-            {["A1", "A2", "B1", "B2", "C1", "C2", "NATIVE"].map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
-          <Button type="button" onClick={add}>
-            Добавить
-          </Button>
-        </div>
-        <div className="space-y-2">
-          {items.map((item, index) => (
-            <div
-              key={item.id}
-              className="flex items-center justify-between rounded-md border px-3 py-2"
-            >
-              <Input
-                className="max-w-xs"
-                value={item.name}
-                onChange={(event) =>
-                  setItems((current) =>
-                    current.map((entry, itemIndex) =>
-                      itemIndex === index
-                        ? { ...entry, name: event.currentTarget.value }
-                        : entry,
-                    ),
-                  )
-                }
-              />
-              <select
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                value={item.level}
-                onChange={(event) =>
-                  setItems((current) =>
-                    current.map((entry, itemIndex) =>
-                      itemIndex === index
-                        ? {
-                            ...entry,
-                            level: event.currentTarget
-                              .value as ResumeLanguage["level"],
-                          }
-                        : entry,
-                    ),
-                  )
-                }
-              >
-                {["A1", "A2", "B1", "B2", "C1", "C2", "NATIVE"].map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() =>
-                  setItems((current) =>
-                    current.filter((_, itemIndex) => itemIndex !== index),
-                  )
-                }
-              >
-                Удалить
-              </Button>
-            </div>
-          ))}
-        </div>
-        <div className="flex justify-end">
-          <Button type="button" disabled={pending} onClick={onSave}>
-            Сохранить языки
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function CertificationSection({
-  items,
-  setItems,
-  onSave,
-  pending,
-}: {
-  items: ResumeCertification[];
-  setItems: Dispatch<SetStateAction<ResumeCertification[]>>;
-  onSave: () => void;
-  pending: boolean;
-}) {
-  const updateItem = (index: number, patch: Partial<ResumeCertification>) =>
-    setItems((current) =>
-      current.map((item, itemIndex) =>
-        itemIndex === index ? { ...item, ...patch } : item,
-      ),
-    );
-  return (
-    <Card>
-      <CardHeader className="sm:flex-row sm:items-center sm:justify-between">
-        <CardTitle>Сертификаты и курсы</CardTitle>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            setItems((current) => [
-              ...current,
-              {
-                id: crypto.randomUUID(),
-                name: "",
-                issuer: null,
-                issuedAt: null,
-                expiresAt: null,
-                url: null,
-                sortOrder: current.length,
-              },
-            ])
-          }
-        >
-          Добавить сертификат
-        </Button>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {items.map((item, index) => (
-          <div key={item.id} className="grid gap-3 rounded-lg border p-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                value={item.name}
-                placeholder="Название"
-                onChange={(event) =>
-                  updateItem(index, { name: event.currentTarget.value })
-                }
-              />
-              <Input
-                value={item.issuer ?? ""}
-                placeholder="Организация"
-                onChange={(event) =>
-                  updateItem(index, { issuer: event.currentTarget.value })
-                }
-              />
-              <Input
-                type="date"
-                value={item.issuedAt?.slice(0, 10) ?? ""}
-                onChange={(event) =>
-                  updateItem(index, {
-                    issuedAt: event.currentTarget.value || null,
-                  })
-                }
-              />
-              <Input
-                type="date"
-                value={item.expiresAt?.slice(0, 10) ?? ""}
-                onChange={(event) =>
-                  updateItem(index, {
-                    expiresAt: event.currentTarget.value || null,
-                  })
-                }
-              />
-              <Input
-                value={item.url ?? ""}
-                placeholder="Ссылка"
-                onChange={(event) =>
-                  updateItem(index, { url: event.currentTarget.value })
-                }
-              />
-            </div>
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() =>
-                  setItems((current) =>
-                    current.filter((_, itemIndex) => itemIndex !== index),
-                  )
-                }
-              >
-                Удалить
-              </Button>
-            </div>
-          </div>
-        ))}
-        {items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Сертификаты не добавлены.
-          </p>
-        ) : null}
-        <div className="flex justify-end">
-          <Button type="button" disabled={pending} onClick={onSave}>
-            Сохранить сертификаты
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function PortfolioSection({
-  items,
-  setItems,
-  onSave,
-  pending,
-}: {
-  items: ResumePortfolioLink[];
-  setItems: Dispatch<SetStateAction<ResumePortfolioLink[]>>;
-  onSave: () => void;
-  pending: boolean;
-}) {
-  const updateItem = (index: number, patch: Partial<ResumePortfolioLink>) =>
-    setItems((current) =>
-      current.map((item, itemIndex) =>
-        itemIndex === index ? { ...item, ...patch } : item,
-      ),
-    );
-  return (
-    <Card>
-      <CardHeader className="sm:flex-row sm:items-center sm:justify-between">
-        <CardTitle>Портфолио</CardTitle>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            setItems((current) => [
-              ...current,
-              {
-                id: crypto.randomUUID(),
-                title: "",
-                description: null,
-                url: "",
-                technologies: [],
-                sortOrder: current.length,
-              },
-            ])
-          }
-        >
-          Добавить проект
-        </Button>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {items.map((item, index) => (
-          <div key={item.id} className="grid gap-3 rounded-lg border p-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                value={item.title}
-                placeholder="Название проекта"
-                onChange={(event) =>
-                  updateItem(index, { title: event.currentTarget.value })
-                }
-              />
-              <Input
-                value={item.url}
-                placeholder="URL проекта"
-                onChange={(event) =>
-                  updateItem(index, { url: event.currentTarget.value })
-                }
-              />
-            </div>
-            <Textarea
-              value={item.description ?? ""}
-              placeholder="Описание проекта"
-              onChange={(event) =>
-                updateItem(index, { description: event.currentTarget.value })
-              }
-            />
-            <Input
-              value={item.technologies.join(", ")}
-              placeholder="Используемые технологии"
-              onChange={(event) =>
-                updateItem(index, {
-                  technologies: event.currentTarget.value
-                    .split(",")
-                    .map((value) => value.trim())
-                    .filter(Boolean),
-                })
-              }
-            />
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() =>
-                  setItems((current) =>
-                    current.filter((_, itemIndex) => itemIndex !== index),
-                  )
-                }
-              >
-                Удалить
-              </Button>
-            </div>
-          </div>
-        ))}
-        {items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Проекты не добавлены.</p>
-        ) : null}
-        <div className="flex justify-end">
-          <Button type="button" disabled={pending} onClick={onSave}>
-            Сохранить портфолио
           </Button>
         </div>
       </CardContent>

@@ -273,6 +273,20 @@ describe('ApplicationService', () => {
         findFirst: vi.fn().mockResolvedValue({
           id: 'resume-1',
           title: 'Backend resume',
+          candidateProfile: {
+            experiences: [],
+            educations: [],
+            certifications: [],
+            portfolioLinks: [],
+            languages: [
+              {
+                candidateProfileId: 'private',
+                name: 'French',
+                level: 'C1',
+                sortOrder: 0,
+              },
+            ],
+          },
           status: 'PUBLISHED',
           desiredPosition: 'Backend',
           specialization: null,
@@ -323,6 +337,7 @@ describe('ApplicationService', () => {
         resumeSnapshot: expect.objectContaining({
           resumeId: 'resume-1',
           desiredSalary: null,
+          languages: [{ name: 'French', level: 'C1', sortOrder: 0 }],
         }),
       }),
     });

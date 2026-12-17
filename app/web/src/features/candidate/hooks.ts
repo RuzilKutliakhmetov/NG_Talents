@@ -36,12 +36,12 @@ function useCurrentUserId() {
   return authStore((state) => state.user?.id ?? null);
 }
 
-export function useCandidateProfile() {
+export function useCandidateProfile(enabled = true) {
   const userId = useCurrentUserId();
   return useQuery({
     queryKey: candidateKeys.profile(userId),
     queryFn: getCandidateProfile,
-    enabled: Boolean(userId),
+    enabled: enabled && Boolean(userId),
   });
 }
 
@@ -52,8 +52,12 @@ export function useSaveCandidateProfile() {
     mutationFn: (input: CandidateProfileUpdateInput) =>
       updateCandidateProfile(input),
     onSuccess: (profile) => {
-      if (profile.userId === userId && authStore.getState().user?.id === userId)
-        queryClient.setQueryData(candidateKeys.profile(userId), profile);
+      if (profile.userId !== userId || authStore.getState().user?.id !== userId)
+        return;
+      queryClient.setQueryData(candidateKeys.profile(userId), profile);
+      return queryClient.invalidateQueries({
+        queryKey: candidateKeys.resumes(userId),
+      });
     },
   });
 }
@@ -63,6 +67,7 @@ export function useStructuredResumes() {
   return useQuery({
     queryKey: candidateKeys.resumes(userId),
     queryFn: getStructuredResumes,
+    refetchOnWindowFocus: "always",
     enabled: Boolean(userId),
   });
 }
@@ -72,6 +77,7 @@ export function useStructuredResume(id: string) {
   return useQuery({
     queryKey: candidateKeys.resume(userId, id),
     queryFn: () => getStructuredResume(id),
+    refetchOnWindowFocus: "always",
     enabled: Boolean(userId && id),
   });
 }

@@ -16,13 +16,7 @@ import { CreateCandidateCertificationDto } from './dto/create-candidate-certific
 import { UpdateCandidateCertificationDto } from './dto/update-candidate-certification.dto.js';
 import { UpdateCandidateProfileSectionsDto } from './dto/update-candidate-profile-sections.dto.js';
 
-const profileInclude = {
-  experiences: { orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }] },
-  educations: { orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }] },
-  certifications: { orderBy: { expiresAt: 'asc' } },
-  languages: { orderBy: { sortOrder: 'asc' } },
-  portfolioLinks: { orderBy: { sortOrder: 'asc' } },
-} satisfies Prisma.CandidateProfileInclude;
+import { profileInclude } from './profile-sections.js';
 
 @Injectable()
 export class CandidateService {

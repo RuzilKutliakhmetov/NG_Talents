@@ -1,3 +1,4 @@
+import { currentResume, resumeInclude } from '../resume/resume-sections.js';
 import { UpdateEmployerCommentDto } from './dto/update-employer-comment.dto.js';
 import {
   canWithdraw,
@@ -113,32 +114,20 @@ export class ApplicationService {
     let resumeId: string | undefined;
     let resumeSnapshot: Prisma.InputJsonObject | null = null;
     if (dto.resumeId) {
-      const resume = await this.prisma.resume.findFirst({
+      const row = await this.prisma.resume.findFirst({
         where: {
           id: dto.resumeId,
           userId,
           candidateProfile: { userId },
         },
-        include: {
-          experiences: {
-            orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }],
-          },
-          educations: {
-            orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }],
-          },
-          skills: { orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] },
-          languages: { orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] },
-          certifications: {
-            orderBy: [{ sortOrder: 'asc' }, { issuedAt: 'desc' }],
-          },
-          portfolioLinks: { orderBy: [{ sortOrder: 'asc' }, { title: 'asc' }] },
-        },
+        include: resumeInclude,
       });
-      if (!resume)
+      if (!row)
         throw new NotFoundException({
           code: 'RESUME_NOT_FOUND',
           message: 'Resume not found',
         });
+      const resume = currentResume(row);
       if (resume.status !== ResumeStatus.PUBLISHED)
         throw new BadRequestException({
           code: 'RESUME_NOT_PUBLISHED',

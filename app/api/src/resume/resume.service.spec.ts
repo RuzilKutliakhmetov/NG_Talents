@@ -418,6 +418,79 @@ describe('ResumeService', () => {
     });
   });
 
+  it('uses the current profile for existing resumes, completion and publication without leaking it', async () => {
+    const profile = {
+      experiences: [
+        {
+          id: 'experience',
+          candidateProfileId: 'profile-1',
+          companyName: 'Current',
+          position: 'Engineer',
+          startDate: new Date('2020-01-01'),
+          isCurrent: true,
+        },
+      ],
+      educations: [
+        {
+          id: 'education',
+          institution: 'University',
+          specialization: 'IT',
+          startDate: new Date('2015-09-01'),
+          endDate: new Date('2019-06-30'),
+        },
+      ],
+      certifications: [{ id: 'course', name: 'Course', number: 'private' }],
+      languages: [{ id: 'language', name: 'English', level: 'B2' }],
+      portfolioLinks: [
+        { id: 'project', title: 'Site', url: 'https://example.com' },
+      ],
+    };
+    const row = resumeMock({
+      storageKey: null,
+      desiredPosition: 'Custom',
+      summary: 'About',
+      city: 'City',
+      skills: [{ name: 'TypeScript' }],
+      languages: [{ name: 'Stale' }],
+      candidateProfile: profile,
+    });
+    const prisma = {
+      candidateProfile: { upsert: vi.fn().mockResolvedValue(profileMock()) },
+      resume: {
+        findFirst: vi.fn().mockResolvedValue(row),
+        findUnique: vi.fn().mockResolvedValue(row),
+        findMany: vi
+          .fn()
+          .mockResolvedValue([row, resumeMock({ candidateProfile: profile })]),
+        update: vi.fn().mockResolvedValue({ ...row, status: 'PUBLISHED' }),
+      },
+    };
+    const service = new ResumeService(prisma as never, storageMock);
+    const [live, file] = await service.list('user-1');
+    expect(live).toMatchObject({
+      desiredPosition: 'Custom',
+      skills: [{ name: 'TypeScript' }],
+      languages: [{ name: 'English' }],
+      certifications: [{ name: 'Course', url: null }],
+      completion: { percent: 100, canPublish: true },
+    });
+    expect(live).not.toHaveProperty('candidateProfile');
+    expect(live.experiences[0]).not.toHaveProperty('candidateProfileId');
+    expect(live.certifications[0]).not.toHaveProperty('number');
+    expect(file.experiences).toEqual([]);
+    expect(file).not.toHaveProperty('candidateProfile');
+    await expect(service.publish('user-1', 'resume-1')).resolves.toMatchObject({
+      status: 'PUBLISHED',
+      completion: { percent: 100 },
+    });
+    profile.languages = [];
+    await expect(service.get('user-1', 'resume-1')).resolves.toMatchObject({
+      languages: [],
+      completion: { canPublish: false },
+    });
+    expect(row.languages).toEqual([{ name: 'Stale' }]);
+  });
+
   it('rejects publishing an incomplete structured resume', async () => {
     const prisma = {
       resume: {

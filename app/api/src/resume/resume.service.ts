@@ -22,6 +22,13 @@ import { UpdateResumeDto } from './dto/update-resume.dto.js';
 import { CreateStructuredResumeDto } from './dto/create-structured-resume.dto.js';
 import { UpdateStructuredResumeDto } from './dto/update-structured-resume.dto.js';
 
+import {
+  currentResume,
+  resumeInclude,
+  type ResumeWithSections,
+} from './resume-sections.js';
+import { profileInclude } from '../candidate/profile-sections.js';
+
 const safeResumeSelect = {
   id: true,
   title: true,
@@ -45,15 +52,6 @@ const resumeStorageSelect = {
   summary: true,
 } as const;
 
-const resumeInclude = {
-  experiences: { orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }] },
-  educations: { orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }] },
-  skills: { orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] },
-  languages: { orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] },
-  certifications: { orderBy: [{ sortOrder: 'asc' }, { issuedAt: 'desc' }] },
-  portfolioLinks: { orderBy: [{ sortOrder: 'asc' }, { title: 'asc' }] },
-} satisfies Prisma.ResumeInclude;
-
 @Injectable()
 export class ResumeService {
   constructor(
@@ -69,10 +67,7 @@ export class ResumeService {
       orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
       include: resumeInclude,
     });
-    return resumes.map((resume) => ({
-      ...this.withDesiredSalary(resume),
-      completion: this.resumeCompletion(resume),
-    }));
+    return resumes.map((resume) => this.presentResume(resume));
   }
 
   async create(
@@ -118,12 +113,7 @@ export class ResumeService {
       where: { id: resumeId },
       include: resumeInclude,
     });
-    return resume
-      ? {
-          ...this.withDesiredSalary(resume),
-          completion: this.resumeCompletion(resume),
-        }
-      : resume;
+    return resume ? this.presentResume(resume) : resume;
   }
 
   async download(userId: string, resumeId: string) {
@@ -171,17 +161,7 @@ export class ResumeService {
     return this.prisma.$transaction(async (tx) => {
       const profileContent = await tx.candidateProfile.findUnique({
         where: { id: profile.id },
-        include: {
-          experiences: {
-            orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }],
-          },
-          educations: {
-            orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }],
-          },
-          certifications: { orderBy: { expiresAt: 'asc' } },
-          languages: { orderBy: { sortOrder: 'asc' } },
-          portfolioLinks: { orderBy: { sortOrder: 'asc' } },
-        },
+        include: profileInclude,
       });
       const resume = await tx.resume.create({
         data: {
@@ -262,12 +242,7 @@ export class ResumeService {
         where: { id: resume.id },
         include: resumeInclude,
       });
-      return result
-        ? {
-            ...this.withDesiredSalary(result),
-            completion: this.resumeCompletion(result),
-          }
-        : result;
+      return result ? this.presentResume(result) : result;
     });
   }
 
@@ -338,12 +313,7 @@ export class ResumeService {
       where: { id: resumeId },
       include: resumeInclude,
     });
-    return updated
-      ? {
-          ...this.withDesiredSalary(updated),
-          completion: this.resumeCompletion(updated),
-        }
-      : updated;
+    return updated ? this.presentResume(updated) : updated;
   }
 
   async publish(userId: string, resumeId: string) {
@@ -351,6 +321,7 @@ export class ResumeService {
     if (resume.status === ResumeStatus.PUBLISHED) {
       return {
         ...this.withDesiredSalary(resume),
+        completion: this.resumeCompletion(resume),
       };
     }
     if (resume.status === ResumeStatus.ARCHIVED) {
@@ -372,10 +343,7 @@ export class ResumeService {
       data: { status: ResumeStatus.PUBLISHED },
       include: resumeInclude,
     });
-    return {
-      ...this.withDesiredSalary(updated),
-      completion: this.resumeCompletion(updated),
-    };
+    return this.presentResume(updated);
   }
 
   async unpublish(userId: string, resumeId: string) {
@@ -391,10 +359,7 @@ export class ResumeService {
       data: { status: ResumeStatus.DRAFT },
       include: resumeInclude,
     });
-    return {
-      ...this.withDesiredSalary(updated),
-      completion: this.resumeCompletion(updated),
-    };
+    return this.presentResume(updated);
   }
 
   async archive(userId: string, resumeId: string) {
@@ -404,10 +369,7 @@ export class ResumeService {
       data: { status: ResumeStatus.ARCHIVED },
       include: resumeInclude,
     });
-    return {
-      ...this.withDesiredSalary(updated),
-      completion: this.resumeCompletion(updated),
-    };
+    return this.presentResume(updated);
   }
 
   async copy(userId: string, resumeId: string) {
@@ -508,12 +470,7 @@ export class ResumeService {
         where: { id: copy.id },
         include: resumeInclude,
       });
-      return copied
-        ? {
-            ...this.withDesiredSalary(copied),
-            completion: this.resumeCompletion(copied),
-          }
-        : copied;
+      return copied ? this.presentResume(copied) : copied;
     });
   }
 
@@ -577,6 +534,14 @@ export class ResumeService {
     });
   }
 
+  private presentResume(row: ResumeWithSections) {
+    const resume = currentResume(row);
+    return {
+      ...this.withDesiredSalary(resume),
+      completion: this.resumeCompletion(resume),
+    };
+  }
+
   private withDesiredSalary<
     T extends {
       desiredSalaryMin: number | null;
@@ -623,16 +588,14 @@ export class ResumeService {
         userId,
         candidateProfile: { userId },
       },
-      include: {
-        ...resumeInclude,
-      },
+      include: resumeInclude,
     });
     if (!resume)
       throw new NotFoundException({
         code: 'RESUME_NOT_FOUND',
         message: 'Resume not found',
       });
-    return resume;
+    return currentResume(resume);
   }
 
   private async replaceNestedData(

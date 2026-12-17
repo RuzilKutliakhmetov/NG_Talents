@@ -4,6 +4,8 @@ import {
   IsEnum,
   IsOptional,
   IsString,
+  Matches,
+  ValidateIf,
   MaxLength,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
@@ -13,7 +15,7 @@ export class UpdateCandidateCertificationDto {
     enum: CandidateCertificationType,
     example: CandidateCertificationType.NAKS,
   })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsEnum(CandidateCertificationType)
   type?: CandidateCertificationType;
 
@@ -21,8 +23,9 @@ export class UpdateCandidateCertificationDto {
     example: 'Сертификат по электробезопасности',
     maxLength: 300,
   })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsString()
+  @Matches(/\S/)
   @MaxLength(300)
   name?: string;
 
@@ -34,12 +37,12 @@ export class UpdateCandidateCertificationDto {
 
   @ApiPropertyOptional({ example: '2024-01-10' })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   issuedAt?: string;
 
   @ApiPropertyOptional({ example: '2029-01-10' })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   expiresAt?: string;
 
   @ApiPropertyOptional({ example: 'Ростехнадзор', maxLength: 300 })

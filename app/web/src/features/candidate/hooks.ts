@@ -51,10 +51,9 @@ export function useSaveCandidateProfile() {
   return useMutation({
     mutationFn: (input: CandidateProfileUpdateInput) =>
       updateCandidateProfile(input),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: candidateKeys.profile(userId),
-      });
+    onSuccess: (profile) => {
+      if (profile.userId === userId && authStore.getState().user?.id === userId)
+        queryClient.setQueryData(candidateKeys.profile(userId), profile);
     },
   });
 }

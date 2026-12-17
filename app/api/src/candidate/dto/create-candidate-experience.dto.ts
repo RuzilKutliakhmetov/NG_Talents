@@ -5,6 +5,8 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  ValidateIf,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -13,25 +15,27 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 export class CreateCandidateExperienceDto {
   @ApiProperty({ example: 'ООО Рога и Копыта', maxLength: 200 })
   @IsString()
+  @Matches(/\S/)
   @MaxLength(200)
   companyName!: string;
 
   @ApiProperty({ example: 'Frontend Developer', maxLength: 200 })
   @IsString()
+  @Matches(/\S/)
   @MaxLength(200)
   position!: string;
 
   @ApiProperty({ example: '2023-01-15' })
-  @IsDateString()
+  @IsDateString({ strict: true })
   startDate!: string;
 
   @ApiPropertyOptional({ example: '2025-06-30' })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   endDate?: string;
 
   @ApiPropertyOptional({ example: true })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   isCurrent?: boolean;
 
@@ -51,13 +55,13 @@ export class CreateCandidateExperienceDto {
   achievements?: string;
 
   @ApiPropertyOptional({ type: [String], example: ['NestJS', 'PostgreSQL'] })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsArray()
   @IsString({ each: true })
   technologies?: string[];
 
   @ApiPropertyOptional({ example: 0, minimum: 0 })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsInt()
   @Min(0)
   sortOrder?: number;

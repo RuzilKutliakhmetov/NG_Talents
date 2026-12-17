@@ -4,12 +4,10 @@ import { CandidateService } from './candidate.service.js';
 describe('CandidateService', () => {
   it('updates experience dates without clearing omitted dates and clears the end for a current job', async () => {
     const candidateExperience = {
-      findFirst: vi
-        .fn()
-        .mockResolvedValue({
-          startDate: new Date('2022-01-01'),
-          isCurrent: false,
-        }),
+      findFirst: vi.fn().mockResolvedValue({
+        startDate: new Date('2022-01-01'),
+        isCurrent: false,
+      }),
       update: vi.fn(),
     };
     const service = new CandidateService({ candidateExperience } as never);
@@ -26,6 +24,41 @@ describe('CandidateService', () => {
       where: { id: 'job' },
       data: { isCurrent: true, endDate: null },
     });
+  });
+
+  it('checks one-sided date updates against the persisted dates', async () => {
+    const prisma = {
+      candidateExperience: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValue({
+            startDate: new Date('2020-01-01'),
+            endDate: new Date('2021-01-01'),
+            isCurrent: false,
+          }),
+        update: vi.fn(),
+      },
+      candidateCertification: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValue({
+            issuedAt: new Date('2022-01-01'),
+            expiresAt: null,
+          }),
+        update: vi.fn(),
+      },
+    };
+    const service = new CandidateService(prisma as never);
+    await expect(
+      service.updateExperience('user', 'job', { startDate: '2023-01-01' }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      service.updateCertification('user', 'course', {
+        expiresAt: '2021-01-01',
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(prisma.candidateExperience.update).not.toHaveBeenCalled();
+    expect(prisma.candidateCertification.update).not.toHaveBeenCalled();
   });
 
   it('creates a candidate profile for the current user', async () => {
@@ -50,6 +83,7 @@ describe('CandidateService', () => {
         readyForShiftWork: true,
         about: 'Looking for a role',
       },
+      include: expect.any(Object),
     });
   });
 
@@ -108,6 +142,7 @@ describe('CandidateService', () => {
         readyForShift: false,
         readyForShiftWork: false,
       },
+      include: expect.any(Object),
     });
   });
 
@@ -185,7 +220,7 @@ describe('CandidateService', () => {
 
     expect(tx.candidateProfile.update).toHaveBeenCalledWith({
       where: { id: 'profile-id' },
-      data: { about: 'Updated profile' },
+      data: { about: 'Updated profile', updatedAt: expect.any(Date) },
     });
     expect(tx.candidateProfileLanguage.createMany).toHaveBeenCalled();
     expect(prisma.$transaction).toHaveBeenCalledOnce();

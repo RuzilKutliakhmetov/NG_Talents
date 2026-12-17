@@ -18,79 +18,6 @@ import type {
   LanguageLevel,
 } from "../types";
 
-export function validateCandidateProfileSections({
-  experiences,
-  educations,
-  certifications,
-  languages,
-  portfolioLinks,
-}: {
-  experiences: CandidateExperience[];
-  educations: CandidateEducation[];
-  certifications: CandidateCertification[];
-  languages: CandidateProfileLanguage[];
-  portfolioLinks: CandidateProfilePortfolioLink[];
-}): string | null {
-  if (
-    !experiences.every(
-      (item) =>
-        item.companyName.trim() &&
-        item.position.trim() &&
-        item.startDate &&
-        (!item.endDate || new Date(item.endDate) >= new Date(item.startDate)) &&
-        (!item.isCurrent || !item.endDate),
-    )
-  ) {
-    return "Заполните компанию, должность и корректный период работы.";
-  }
-  if (
-    !educations.every(
-      (item) =>
-        item.institution.trim() &&
-        item.specialization.trim() &&
-        Boolean(item.startDate) &&
-        (item.isIncomplete
-          ? !item.endDate
-          : Boolean(item.endDate) &&
-            (!item.startDate ||
-              new Date(item.endDate!) >= new Date(item.startDate))),
-    )
-  ) {
-    return "Заполните учебное заведение, специальность и проверьте даты обучения.";
-  }
-  if (
-    !certifications.every(
-      (item) =>
-        item.name.trim() &&
-        (!item.issuedAt ||
-          !item.expiresAt ||
-          new Date(item.expiresAt) >= new Date(item.issuedAt)),
-    )
-  ) {
-    return "Укажите название сертификата или курса и проверьте даты.";
-  }
-  if (
-    !languages.every((item) => item.name.trim()) ||
-    new Set(languages.map((item) => item.name.trim().toLowerCase())).size !==
-      languages.length
-  ) {
-    return "Укажите языки и удалите дубликаты.";
-  }
-  if (
-    !portfolioLinks.every((item) => {
-      if (!item.title.trim()) return false;
-      try {
-        return new URL(item.url).protocol.startsWith("http");
-      } catch {
-        return false;
-      }
-    })
-  ) {
-    return "Укажите название проекта и корректную ссылку, начинающуюся с http:// или https://.";
-  }
-  return null;
-}
-
 export function CandidateProfileSections({
   experiences,
   setExperiences,
@@ -176,6 +103,8 @@ function ExperienceSection({
             <div className="grid gap-3 sm:grid-cols-2">
               <Input
                 value={item.companyName}
+                maxLength={200}
+                aria-label="Компания"
                 placeholder="Компания"
                 onChange={(event) =>
                   update(index, { companyName: event.currentTarget.value })
@@ -183,6 +112,8 @@ function ExperienceSection({
               />
               <Input
                 value={item.position}
+                maxLength={200}
+                aria-label="Должность"
                 placeholder="Должность"
                 onChange={(event) =>
                   update(index, { position: event.currentTarget.value })
@@ -190,6 +121,7 @@ function ExperienceSection({
               />
               <Input
                 type="date"
+                aria-label="Начало работы"
                 value={item.startDate.slice(0, 10)}
                 onChange={(event) =>
                   update(index, { startDate: event.currentTarget.value })
@@ -197,6 +129,7 @@ function ExperienceSection({
               />
               <Input
                 type="date"
+                aria-label="Окончание работы"
                 value={item.endDate?.slice(0, 10) ?? ""}
                 disabled={item.isCurrent}
                 onChange={(event) =>
@@ -220,6 +153,8 @@ function ExperienceSection({
             </label>
             <Textarea
               value={item.description ?? ""}
+              maxLength={5000}
+              aria-label="Обязанности"
               placeholder="Обязанности"
               onChange={(event) =>
                 update(index, { description: event.currentTarget.value })
@@ -227,20 +162,20 @@ function ExperienceSection({
             />
             <Textarea
               value={item.achievements ?? ""}
+              maxLength={5000}
+              aria-label="Достижения"
               placeholder="Достижения"
               onChange={(event) =>
                 update(index, { achievements: event.currentTarget.value })
               }
             />
             <Input
-              value={item.technologies.join(", ")}
+              value={item.technologies.join(",")}
+              aria-label="Технологии через запятую"
               placeholder="Технологии через запятую"
               onChange={(event) =>
                 update(index, {
-                  technologies: event.currentTarget.value
-                    .split(",")
-                    .map((value) => value.trim())
-                    .filter(Boolean),
+                  technologies: event.currentTarget.value.split(","),
                 })
               }
             />
@@ -358,6 +293,8 @@ function EducationSection({
             <div className="grid gap-3 sm:grid-cols-2">
               <Input
                 value={item.institution}
+                maxLength={300}
+                aria-label="Учебное заведение"
                 placeholder="Учебное заведение"
                 onChange={(event) =>
                   update(index, { institution: event.currentTarget.value })
@@ -365,6 +302,8 @@ function EducationSection({
               />
               <Input
                 value={item.faculty ?? ""}
+                maxLength={300}
+                aria-label="Факультет"
                 placeholder="Факультет"
                 onChange={(event) =>
                   update(index, { faculty: event.currentTarget.value || null })
@@ -372,6 +311,8 @@ function EducationSection({
               />
               <Input
                 value={item.specialization}
+                maxLength={300}
+                aria-label="Специальность"
                 placeholder="Специальность"
                 onChange={(event) =>
                   update(index, { specialization: event.currentTarget.value })
@@ -379,6 +320,8 @@ function EducationSection({
               />
               <Input
                 value={item.degree ?? ""}
+                maxLength={150}
+                aria-label="Уровень образования"
                 placeholder="Уровень образования"
                 onChange={(event) =>
                   update(index, { degree: event.currentTarget.value || null })
@@ -386,6 +329,7 @@ function EducationSection({
               />
               <Input
                 type="date"
+                aria-label="Начало обучения"
                 value={item.startDate?.slice(0, 10) ?? ""}
                 onChange={(event) =>
                   update(index, {
@@ -395,6 +339,7 @@ function EducationSection({
               />
               <Input
                 type="date"
+                aria-label="Окончание обучения"
                 value={item.endDate?.slice(0, 10) ?? ""}
                 disabled={item.isIncomplete}
                 onChange={(event) =>
@@ -416,6 +361,8 @@ function EducationSection({
             </label>
             <Textarea
               value={item.description ?? ""}
+              maxLength={5000}
+              aria-label="Дополнительная информация"
               placeholder="Дополнительная информация"
               onChange={(event) =>
                 update(index, { description: event.currentTarget.value })
@@ -509,6 +456,8 @@ function CertificationSection({
               </select>
               <Input
                 value={item.name}
+                maxLength={300}
+                aria-label="Название"
                 placeholder="Название"
                 onChange={(event) =>
                   update(index, { name: event.currentTarget.value })
@@ -516,6 +465,8 @@ function CertificationSection({
               />
               <Input
                 value={item.issuer ?? ""}
+                maxLength={300}
+                aria-label="Организация"
                 placeholder="Организация"
                 onChange={(event) =>
                   update(index, { issuer: event.currentTarget.value || null })
@@ -523,6 +474,8 @@ function CertificationSection({
               />
               <Input
                 value={item.number ?? ""}
+                maxLength={100}
+                aria-label="Номер сертификата"
                 placeholder="Номер сертификата"
                 onChange={(event) =>
                   update(index, { number: event.currentTarget.value || null })
@@ -530,6 +483,7 @@ function CertificationSection({
               />
               <Input
                 type="date"
+                aria-label="Дата выдачи"
                 value={item.issuedAt?.slice(0, 10) ?? ""}
                 onChange={(event) =>
                   update(index, { issuedAt: event.currentTarget.value || null })
@@ -537,6 +491,7 @@ function CertificationSection({
               />
               <Input
                 type="date"
+                aria-label="Срок действия до"
                 value={item.expiresAt?.slice(0, 10) ?? ""}
                 onChange={(event) =>
                   update(index, {
@@ -615,6 +570,8 @@ function LanguageSection({
           >
             <Input
               value={item.name}
+              maxLength={100}
+              aria-label="Язык"
               placeholder="Язык"
               onChange={(event) =>
                 update(index, { name: event.currentTarget.value })
@@ -706,6 +663,8 @@ function PortfolioSection({
             <div className="grid gap-3 sm:grid-cols-2">
               <Input
                 value={item.title}
+                maxLength={200}
+                aria-label="Название проекта"
                 placeholder="Название проекта"
                 onChange={(event) =>
                   update(index, { title: event.currentTarget.value })
@@ -714,6 +673,8 @@ function PortfolioSection({
               <Input
                 type="url"
                 value={item.url}
+                maxLength={2084}
+                aria-label="URL проекта"
                 placeholder="URL проекта"
                 onChange={(event) =>
                   update(index, { url: event.currentTarget.value })
@@ -722,6 +683,8 @@ function PortfolioSection({
             </div>
             <Textarea
               value={item.description ?? ""}
+              maxLength={5000}
+              aria-label="Описание проекта"
               placeholder="Описание проекта"
               onChange={(event) =>
                 update(index, {
@@ -730,14 +693,12 @@ function PortfolioSection({
               }
             />
             <Input
-              value={item.technologies.join(", ")}
+              value={item.technologies.join(",")}
+              aria-label="Используемые технологии"
               placeholder="Используемые технологии"
               onChange={(event) =>
                 update(index, {
-                  technologies: event.currentTarget.value
-                    .split(",")
-                    .map((value) => value.trim())
-                    .filter(Boolean),
+                  technologies: event.currentTarget.value.split(","),
                 })
               }
             />

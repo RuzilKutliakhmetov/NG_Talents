@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  ValidateIf,
   IsDateString,
   IsEnum,
   IsInt,
@@ -9,15 +10,12 @@ import {
   Min,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  EmploymentType,
-  WorkFormat,
-} from '../../generated/prisma/client.js';
+import { EmploymentType, WorkFormat } from '../../generated/prisma/client.js';
 
 export class CreateCandidateProfileDto {
   @ApiPropertyOptional({ example: '1995-06-15' })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   birthDate?: string;
 
   @ApiPropertyOptional({ example: 'Россия' })
@@ -63,7 +61,7 @@ export class CreateCandidateProfileDto {
   education?: string;
 
   @ApiPropertyOptional({ example: true })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   readyForShiftWork?: boolean;
 
@@ -84,27 +82,27 @@ export class CreateCandidateProfileDto {
   preferredSchedule?: string;
 
   @ApiPropertyOptional({ example: false })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   readyToRelocate?: boolean;
 
   @ApiPropertyOptional({ example: true })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   readyForTrips?: boolean;
 
   @ApiPropertyOptional({ example: true })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   showContacts?: boolean;
 
   @ApiPropertyOptional({ example: false })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   hideFromEmployers?: boolean;
 
   @ApiPropertyOptional({ example: true })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   isPublic?: boolean;
 

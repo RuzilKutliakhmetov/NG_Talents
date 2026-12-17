@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  ValidateIf,
   IsDateString,
   IsEnum,
   IsInt,
@@ -15,7 +16,7 @@ import { UpdateCandidateProfileSectionsDto } from './update-candidate-profile-se
 export class UpdateCandidateProfileDto extends UpdateCandidateProfileSectionsDto {
   @ApiPropertyOptional({ example: '1995-06-15' })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   birthDate?: string;
 
   @ApiPropertyOptional({ example: 'Россия' })
@@ -61,7 +62,7 @@ export class UpdateCandidateProfileDto extends UpdateCandidateProfileSectionsDto
   education?: string;
 
   @ApiPropertyOptional({ example: false })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   readyForShiftWork?: boolean;
 
@@ -82,27 +83,27 @@ export class UpdateCandidateProfileDto extends UpdateCandidateProfileSectionsDto
   preferredSchedule?: string;
 
   @ApiPropertyOptional({ example: false })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   readyToRelocate?: boolean;
 
   @ApiPropertyOptional({ example: true })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   readyForTrips?: boolean;
 
   @ApiPropertyOptional({ example: true })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   showContacts?: boolean;
 
   @ApiPropertyOptional({ example: false })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   hideFromEmployers?: boolean;
 
   @ApiPropertyOptional({ example: true })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   isPublic?: boolean;
 

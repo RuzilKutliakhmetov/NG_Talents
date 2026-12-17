@@ -16,6 +16,14 @@ import { CreateCandidateCertificationDto } from './dto/create-candidate-certific
 import { UpdateCandidateCertificationDto } from './dto/update-candidate-certification.dto.js';
 import { UpdateCandidateProfileSectionsDto } from './dto/update-candidate-profile-sections.dto.js';
 
+const profileInclude = {
+  experiences: { orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }] },
+  educations: { orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }] },
+  certifications: { orderBy: { expiresAt: 'asc' } },
+  languages: { orderBy: { sortOrder: 'asc' } },
+  portfolioLinks: { orderBy: { sortOrder: 'asc' } },
+} satisfies Prisma.CandidateProfileInclude;
+
 @Injectable()
 export class CandidateService {
   constructor(private readonly prisma: PrismaService) {}
@@ -25,13 +33,7 @@ export class CandidateService {
       where: { userId },
       create: { userId },
       update: {},
-      include: {
-        experiences: { orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }] },
-        educations: { orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }] },
-        certifications: { orderBy: { expiresAt: 'asc' } },
-        languages: { orderBy: { sortOrder: 'asc' } },
-        portfolioLinks: { orderBy: { sortOrder: 'asc' } },
-      },
+      include: profileInclude,
     });
   }
 
@@ -45,6 +47,7 @@ export class CandidateService {
           birthDate: birthDate ? new Date(birthDate) : undefined,
           readyForShift: dto.readyForShiftWork ?? false,
         },
+        include: profileInclude,
       });
     } catch (error) {
       if (this.isUniqueError(error))
@@ -85,6 +88,7 @@ export class CandidateService {
       return this.prisma.candidateProfile.update({
         where: { id: current.id },
         data,
+        include: profileInclude,
       });
     }
 
@@ -92,22 +96,12 @@ export class CandidateService {
     return this.prisma.$transaction(async (tx) => {
       await tx.candidateProfile.update({
         where: { id: current.id },
-        data,
+        data: { ...data, updatedAt: new Date() },
       });
       await this.replaceProfileSections(tx, current.id, sections);
       const updated = await tx.candidateProfile.findUnique({
         where: { id: current.id },
-        include: {
-          experiences: {
-            orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }],
-          },
-          educations: {
-            orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }],
-          },
-          certifications: { orderBy: { expiresAt: 'asc' } },
-          languages: { orderBy: { sortOrder: 'asc' } },
-          portfolioLinks: { orderBy: { sortOrder: 'asc' } },
-        },
+        include: profileInclude,
       });
       if (!updated) {
         throw new NotFoundException({
@@ -289,7 +283,9 @@ export class CandidateService {
     this.validateCurrent(isCurrent, endDate);
     this.validateExperienceDates(
       startDate ?? item.startDate.toISOString(),
-      endDate,
+      endDate === undefined && !isCurrent
+        ? item.endDate?.toISOString()
+        : endDate,
     );
     return this.prisma.candidateExperience.update({
       where: { id },
@@ -404,8 +400,13 @@ export class CandidateService {
     dto: UpdateCandidateCertificationDto,
   ) {
     const { issuedAt, expiresAt, ...fields } = dto;
-    await this.findOwned('candidateCertification', userId, id);
-    this.validateDates(issuedAt, expiresAt);
+    const existing = await this.findOwned('candidateCertification', userId, id);
+    if ('issuedAt' in existing) {
+      this.validateDates(
+        issuedAt === undefined ? existing.issuedAt?.toISOString() : issuedAt,
+        expiresAt === undefined ? existing.expiresAt?.toISOString() : expiresAt,
+      );
+    }
     return this.prisma.candidateCertification.update({
       where: { id },
       data: {

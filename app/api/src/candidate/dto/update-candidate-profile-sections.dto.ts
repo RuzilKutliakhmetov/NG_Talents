@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsArray, IsOptional, ValidateNested } from 'class-validator';
+import { IsArray, IsObject, ValidateIf, ValidateNested } from 'class-validator';
 import { CreateCandidateCertificationDto } from './create-candidate-certification.dto.js';
 import { CreateCandidateEducationDto } from './create-candidate-education.dto.js';
 import { CreateCandidateExperienceDto } from './create-candidate-experience.dto.js';
@@ -9,36 +9,41 @@ import { CreateCandidatePortfolioLinkDto } from './create-candidate-portfolio-li
 
 export class UpdateCandidateProfileSectionsDto {
   @ApiPropertyOptional({ type: [CreateCandidateExperienceDto] })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => CreateCandidateExperienceDto)
   experiences?: CreateCandidateExperienceDto[];
 
   @ApiPropertyOptional({ type: [CreateCandidateEducationDto] })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => CreateCandidateEducationDto)
   educations?: CreateCandidateEducationDto[];
 
   @ApiPropertyOptional({ type: [CreateCandidateCertificationDto] })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => CreateCandidateCertificationDto)
   certifications?: CreateCandidateCertificationDto[];
 
   @ApiPropertyOptional({ type: [CreateCandidateLanguageDto] })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => CreateCandidateLanguageDto)
   languages?: CreateCandidateLanguageDto[];
 
   @ApiPropertyOptional({ type: [CreateCandidatePortfolioLinkDto] })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => CreateCandidatePortfolioLinkDto)
   portfolioLinks?: CreateCandidatePortfolioLinkDto[];

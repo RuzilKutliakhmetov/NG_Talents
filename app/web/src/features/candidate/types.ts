@@ -206,16 +206,20 @@ export type StructuredResumeInput = Partial<
 
 export type CandidateProfileSectionsInput = Partial<{
   experiences: Omit<CandidateExperience, "id">[];
-  educations: Omit<CandidateEducation, "id">[];
+  educations: (Omit<CandidateEducation, "id" | "startDate"> & {
+    startDate: string;
+  })[];
   certifications: Omit<CandidateCertification, "id">[];
   languages: Omit<CandidateProfileLanguage, "id">[];
   portfolioLinks: Omit<CandidateProfilePortfolioLink, "id">[];
 }>;
 
-export type CandidateProfileUpdateInput = Partial<
+export type CandidateProfileCreateInput = Partial<
   Omit<
     CandidateProfile,
     | "id"
+    | "readyForShift"
+    | "shiftSchedule"
     | "userId"
     | "createdAt"
     | "updatedAt"
@@ -225,5 +229,6 @@ export type CandidateProfileUpdateInput = Partial<
     | "languages"
     | "portfolioLinks"
   >
-> &
+>;
+export type CandidateProfileUpdateInput = CandidateProfileCreateInput &
   CandidateProfileSectionsInput;

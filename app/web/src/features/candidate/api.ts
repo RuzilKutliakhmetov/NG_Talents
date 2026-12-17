@@ -3,6 +3,7 @@ import { apiClient } from "@/lib/api/client";
 import type {
   CandidateProfile,
   CandidateProfileUpdateInput,
+  CandidateProfileCreateInput,
   StructuredResume,
   StructuredResumeInput,
 } from "./types";
@@ -13,7 +14,7 @@ export async function getCandidateProfile(): Promise<CandidateProfile> {
 }
 
 export async function createCandidateProfile(
-  input: Partial<CandidateProfile>,
+  input: CandidateProfileCreateInput,
 ): Promise<CandidateProfile> {
   const { data } = await apiClient.post<CandidateProfile>(
     "/candidate/profile",

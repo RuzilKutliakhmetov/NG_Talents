@@ -4,20 +4,25 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
+  ValidateIf,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateCandidateEducationDto {
   @ApiPropertyOptional({ example: 'Университет ИТМО', maxLength: 300 })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsString()
+  @Matches(/\S/)
   @MaxLength(300)
   institution?: string;
 
   @ApiPropertyOptional({ example: 'Компьютерные науки', maxLength: 300 })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsString()
+  @Matches(/\S/)
   @MaxLength(300)
   specialization?: string;
 
@@ -29,12 +34,12 @@ export class UpdateCandidateEducationDto {
 
   @ApiPropertyOptional({ example: '2018-09-01', format: 'date' })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   startDate?: string;
 
   @ApiPropertyOptional({ example: '2020-06-30', format: 'date' })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   endDate?: string;
 
   @ApiPropertyOptional({
@@ -53,12 +58,13 @@ export class UpdateCandidateEducationDto {
   faculty?: string;
 
   @ApiPropertyOptional({ example: false })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   isIncomplete?: boolean;
 
   @ApiPropertyOptional({ minimum: 0 })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsInt()
+  @Min(0)
   sortOrder?: number;
 }

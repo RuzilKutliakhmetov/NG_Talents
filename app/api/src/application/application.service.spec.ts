@@ -1,3 +1,4 @@
+import type { NotificationsService } from '../notifications/notifications.service.js';
 import {
   canWithdraw,
   canEmployerTransition,
@@ -13,7 +14,11 @@ import {
 import { ApplicationService } from './application.service.js';
 
 function notificationsMock() {
-  return { enqueue: vi.fn().mockResolvedValue(undefined) };
+  return {
+    enqueue: vi
+      .fn<NotificationsService['enqueue']>()
+      .mockResolvedValue(undefined),
+  };
 }
 
 describe('ApplicationService', () => {
@@ -49,10 +54,7 @@ describe('ApplicationService', () => {
         },
         $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
       };
-      const service = new ApplicationService(
-        db as never,
-        notificationsMock() as never,
-      );
+      const service = new ApplicationService(db as never, notificationsMock());
       const args = ['u', UserRole.EMPLOYER, 'e'] as const;
       const list = await service.listEmployerApplications(...args, {
         page: 1,
@@ -119,10 +121,7 @@ describe('ApplicationService', () => {
     db.$transaction.mockImplementation((arg) =>
       Array.isArray(arg) ? Promise.all(arg) : arg(db),
     );
-    const service = new ApplicationService(
-      db as never,
-      notificationsMock() as never,
-    );
+    const service = new ApplicationService(db as never, notificationsMock());
     const list = await service.listCandidateApplications('c', {
       page: 1,
       limit: 10,
@@ -234,7 +233,7 @@ describe('ApplicationService', () => {
       ),
     };
     const notifications = notificationsMock();
-    const service = new ApplicationService(db as never, notifications as never);
+    const service = new ApplicationService(db as never, notifications);
     await expect(
       service.createApplication('c', UserRole.CANDIDATE, { vacancyId: 'v' }),
     ).rejects.toMatchObject({
@@ -448,10 +447,7 @@ describe('ApplicationService', () => {
   it.each([UserRole.ADMIN, UserRole.MODERATOR, UserRole.CANDIDATE])(
     'does not grant employer rights to %s',
     async (role) => {
-      const service = new ApplicationService(
-        {} as never,
-        notificationsMock() as never,
-      );
+      const service = new ApplicationService({} as never, notificationsMock());
       await expect(
         service.changeApplicationStatus('u', role, 'e', 'a', {
           status: ApplicationStatus.VIEWED,
@@ -464,10 +460,7 @@ describe('ApplicationService', () => {
   );
 
   it('requires candidate role for withdrawal even with a matching user id', async () => {
-    const service = new ApplicationService(
-      {} as never,
-      notificationsMock() as never,
-    );
+    const service = new ApplicationService({} as never, notificationsMock());
     await expect(
       service.withdrawApplication('c', UserRole.EMPLOYER, 'a'),
     ).rejects.toBeInstanceOf(ForbiddenException);

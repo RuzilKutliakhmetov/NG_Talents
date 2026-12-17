@@ -13,6 +13,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -65,7 +66,8 @@ const applicationStatusLabels: Record<ApplicationStatus, string> = {
 export class ApplicationService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly notifications: NotificationsService,
+    @Inject(NotificationsService)
+    private readonly notifications: Pick<NotificationsService, 'enqueue'>,
   ) {}
 
   async createApplication(

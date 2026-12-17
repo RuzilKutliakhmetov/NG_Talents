@@ -209,7 +209,7 @@ export class ResumeService {
         },
       });
       await this.replaceNestedData(tx, resume.id, {
-        ...dto,
+        skills: dto.skills,
         experiences:
           profileContent?.experiences.map((item) => ({
             companyName: item.companyName,
@@ -740,8 +740,6 @@ export class ResumeService {
     city?: string | null;
     desiredSalaryMin?: number | null;
     desiredSalaryMax?: number | null;
-    workFormat?: unknown | null;
-    employmentType?: unknown | null;
     experiences?: unknown[];
     educations?: unknown[];
     skills?: unknown[];

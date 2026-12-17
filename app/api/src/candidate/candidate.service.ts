@@ -36,12 +36,13 @@ export class CandidateService {
   }
 
   async createProfile(userId: string, dto: CreateCandidateProfileDto) {
+    const { birthDate, ...fields } = dto;
     try {
       return await this.prisma.candidateProfile.create({
         data: {
           userId,
-          ...dto,
-          birthDate: dto.birthDate ? new Date(dto.birthDate) : undefined,
+          ...fields,
+          birthDate: birthDate ? new Date(birthDate) : undefined,
           readyForShift: dto.readyForShiftWork ?? false,
         },
       });
@@ -264,15 +265,16 @@ export class CandidateService {
     });
   }
   async createExperience(userId: string, dto: CreateCandidateExperienceDto) {
+    const { startDate, endDate, ...fields } = dto;
     const profile = await this.getProfile(userId);
-    this.validateCurrent(dto.isCurrent, dto.endDate);
-    this.validateExperienceDates(dto.startDate, dto.endDate);
+    this.validateCurrent(dto.isCurrent, endDate);
+    this.validateExperienceDates(startDate, endDate);
     return this.prisma.candidateExperience.create({
       data: {
         candidateProfileId: profile.id,
-        ...dto,
-        startDate: new Date(dto.startDate),
-        endDate: dto.endDate ? new Date(dto.endDate) : undefined,
+        ...fields,
+        startDate: new Date(startDate),
+        endDate: endDate ? new Date(endDate) : undefined,
       },
     });
   }
@@ -281,23 +283,20 @@ export class CandidateService {
     id: string,
     dto: UpdateCandidateExperienceDto,
   ) {
+    const { startDate, endDate, ...fields } = dto;
     const item = await this.findOwnedExperience(userId, id);
     const isCurrent = dto.isCurrent ?? item.isCurrent;
-    this.validateCurrent(isCurrent, dto.endDate);
+    this.validateCurrent(isCurrent, endDate);
     this.validateExperienceDates(
-      dto.startDate ?? item.startDate.toISOString(),
-      dto.endDate,
+      startDate ?? item.startDate.toISOString(),
+      endDate,
     );
     return this.prisma.candidateExperience.update({
       where: { id },
       data: {
-        ...dto,
-        ...(dto.startDate ? { startDate: new Date(dto.startDate) } : {}),
-        ...(isCurrent
-          ? { endDate: null }
-          : dto.endDate
-            ? { endDate: new Date(dto.endDate) }
-            : {}),
+        ...fields,
+        startDate: startDate ? new Date(startDate) : startDate,
+        endDate: isCurrent ? null : endDate ? new Date(endDate) : endDate,
       },
     });
   }
@@ -315,17 +314,17 @@ export class CandidateService {
     });
   }
   async createEducation(userId: string, dto: CreateCandidateEducationDto) {
+    const { startDate, endDate, ...fields } = dto;
     const profile = await this.getProfile(userId);
-    this.validateEducationDates(dto.startDate, dto.endDate);
-    this.validateIncomplete(dto.isIncomplete, dto.endDate);
-    this.validateCompletedEducation(dto.isIncomplete, dto.endDate);
+    this.validateEducationDates(startDate, endDate);
+    this.validateIncomplete(dto.isIncomplete, endDate);
+    this.validateCompletedEducation(dto.isIncomplete, endDate);
     return this.prisma.candidateEducation.create({
       data: {
         candidateProfileId: profile.id,
-        ...dto,
-        startDate: dto.startDate ? new Date(dto.startDate) : null,
-        endDate:
-          dto.isIncomplete || !dto.endDate ? null : new Date(dto.endDate),
+        ...fields,
+        startDate: startDate ? new Date(startDate) : null,
+        endDate: dto.isIncomplete || !endDate ? null : new Date(endDate),
       },
     });
   }
@@ -334,6 +333,7 @@ export class CandidateService {
     id: string,
     dto: UpdateCandidateEducationDto,
   ) {
+    const { startDate: inputStartDate, endDate: inputEndDate, ...fields } = dto;
     const item = await this.prisma.candidateEducation.findFirst({
       where: { id, candidateProfile: { userId } },
     });
@@ -344,11 +344,11 @@ export class CandidateService {
       });
     }
     const startDate =
-      dto.startDate === undefined
+      inputStartDate === undefined
         ? item.startDate?.toISOString()
-        : dto.startDate;
+        : inputStartDate;
     const endDate =
-      dto.endDate === undefined ? item.endDate?.toISOString() : dto.endDate;
+      inputEndDate === undefined ? item.endDate?.toISOString() : inputEndDate;
     const isIncomplete = dto.isIncomplete ?? item.isIncomplete;
     this.validateEducationDates(startDate, endDate);
     this.validateIncomplete(isIncomplete, endDate);
@@ -356,14 +356,14 @@ export class CandidateService {
     return this.prisma.candidateEducation.update({
       where: { id },
       data: {
-        ...dto,
-        ...(dto.startDate !== undefined
-          ? { startDate: dto.startDate ? new Date(dto.startDate) : null }
+        ...fields,
+        ...(inputStartDate !== undefined
+          ? { startDate: inputStartDate ? new Date(inputStartDate) : null }
           : {}),
-        ...(dto.endDate !== undefined || isIncomplete
+        ...(inputEndDate !== undefined || isIncomplete
           ? {
               endDate:
-                isIncomplete || !dto.endDate ? null : new Date(dto.endDate),
+                isIncomplete || !inputEndDate ? null : new Date(inputEndDate),
             }
           : {}),
       },
@@ -386,14 +386,15 @@ export class CandidateService {
     userId: string,
     dto: CreateCandidateCertificationDto,
   ) {
+    const { issuedAt, expiresAt, ...fields } = dto;
     const profile = await this.getProfile(userId);
-    this.validateDates(dto.issuedAt, dto.expiresAt);
+    this.validateDates(issuedAt, expiresAt);
     return this.prisma.candidateCertification.create({
       data: {
         candidateProfileId: profile.id,
-        ...dto,
-        issuedAt: dto.issuedAt ? new Date(dto.issuedAt) : undefined,
-        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
+        ...fields,
+        issuedAt: issuedAt ? new Date(issuedAt) : undefined,
+        expiresAt: expiresAt ? new Date(expiresAt) : undefined,
       },
     });
   }
@@ -402,14 +403,15 @@ export class CandidateService {
     id: string,
     dto: UpdateCandidateCertificationDto,
   ) {
+    const { issuedAt, expiresAt, ...fields } = dto;
     await this.findOwned('candidateCertification', userId, id);
-    this.validateDates(dto.issuedAt, dto.expiresAt);
+    this.validateDates(issuedAt, expiresAt);
     return this.prisma.candidateCertification.update({
       where: { id },
       data: {
-        ...dto,
-        ...(dto.issuedAt ? { issuedAt: new Date(dto.issuedAt) } : {}),
-        ...(dto.expiresAt ? { expiresAt: new Date(dto.expiresAt) } : {}),
+        ...fields,
+        issuedAt: issuedAt ? new Date(issuedAt) : issuedAt,
+        expiresAt: expiresAt ? new Date(expiresAt) : expiresAt,
       },
     });
   }

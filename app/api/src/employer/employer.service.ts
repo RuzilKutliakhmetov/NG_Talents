@@ -22,10 +22,11 @@ export class EmployerService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(userId: string, dto: CreateEmployerDto) {
+    const { inn, ...fields } = dto;
     try {
       return await this.prisma.$transaction(async (tx) => {
         const employer = await tx.employer.create({
-          data: { ...dto, inn: dto.inn.trim() },
+          data: { ...fields, inn: inn.trim() },
         });
         await tx.employerMember.create({
           data: {

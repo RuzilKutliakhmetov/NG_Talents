@@ -14,12 +14,19 @@ const users = [
   { email: 'employer@ng-talents.local', role: UserRole.EMPLOYER },
 ];
 
-for (const user of users) {
-  await prisma.user.upsert({
-    where: { email: user.email },
-    update: { role: user.role, status: 'ACTIVE' },
-    create: { ...user, passwordHash: await argon2.hash(password, { type: argon2.argon2id }), firstName: user.role, lastName: 'Development' },
-  });
+try {
+  for (const user of users) {
+    await prisma.user.upsert({
+      where: { email: user.email },
+      update: { role: user.role, status: 'ACTIVE' },
+      create: {
+        ...user,
+        passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
+        firstName: user.role,
+        lastName: 'Development',
+      },
+    });
+  }
+} finally {
+  await prisma.$disconnect();
 }
-
-await prisma.$disconnect();

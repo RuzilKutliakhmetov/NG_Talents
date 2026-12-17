@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -44,7 +45,8 @@ const managementInclude = {
 export class VacancyService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly notifications: NotificationsService,
+    @Inject(NotificationsService)
+    private readonly notifications: Pick<NotificationsService, 'enqueue'>,
   ) {}
 
   async create(

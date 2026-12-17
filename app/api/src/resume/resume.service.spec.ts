@@ -1,3 +1,5 @@
+import { StorageService } from '../storage/storage.service.js';
+import type { StoragePort } from '../storage/storage.interface.js';
 import { NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { CreateResumeDto } from './dto/create-resume.dto.js';
@@ -11,14 +13,20 @@ const file = {
   originalname: ' resume.pdf ',
   mimetype: 'application/pdf',
 };
-const storageMock = {
-  putObject: vi.fn().mockResolvedValue(undefined),
-  deleteObject: vi.fn().mockResolvedValue(undefined),
-  exists: vi.fn().mockResolvedValue(true),
+const storageMock = new StorageService({
+  target: 'test',
+  listCandidateKeys: vi.fn<StoragePort['listCandidateKeys']>(),
+  getObject: vi.fn<StoragePort['getObject']>(),
+  checkHealth: vi.fn<StoragePort['checkHealth']>(),
+  putObject: vi.fn<StoragePort['putObject']>().mockResolvedValue(undefined),
+  deleteObject: vi
+    .fn<StoragePort['deleteObject']>()
+    .mockResolvedValue(undefined),
+  exists: vi.fn<StoragePort['exists']>().mockResolvedValue(true),
   createDownloadUrl: vi
-    .fn()
+    .fn<StoragePort['createDownloadUrl']>()
     .mockResolvedValue('https://signed.example/download'),
-};
+});
 
 function profileMock() {
   return { id: 'profile-1', userId: 'user-1' };
@@ -62,7 +70,7 @@ describe('ResumeService', () => {
         callback(tx),
       ),
     };
-    const service = new ResumeService(prisma as never, storageMock as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     await service.create('user-1', dto, file);
 
@@ -86,7 +94,7 @@ describe('ResumeService', () => {
       },
       resume: { findMany: vi.fn().mockResolvedValue([resumeMock()]) },
     };
-    const service = new ResumeService(prisma as never, storageMock as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     await service.list('user-1');
 
@@ -113,7 +121,7 @@ describe('ResumeService', () => {
         ),
       },
     };
-    const service = new ResumeService(prisma as never, storageMock as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     const resume = await service.get('user-1', 'resume-1');
 
@@ -129,7 +137,7 @@ describe('ResumeService', () => {
         upsert: vi.fn().mockResolvedValue(profileMock()),
       },
     };
-    const service = new ResumeService(prisma as never, storageMock as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     await expect(
       service.createStructured('user-1', { desiredSalary: 0 }),
@@ -217,11 +225,12 @@ describe('ResumeService', () => {
         callback(tx),
       ),
     };
-    const service = new ResumeService(prisma as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     await service.createStructured('user-1', {
       desiredPosition: 'Engineer',
       desiredSalary: 150_000,
+      skills: [{ name: ' TypeScript ' }],
       experiences: [
         {
           companyName: 'Injected company',
@@ -242,6 +251,11 @@ describe('ResumeService', () => {
         }),
       }),
     );
+    expect(tx.resumeSkill.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ resumeId: 'resume-new', name: 'TypeScript' }),
+      ],
+    });
     expect(tx.resumeExperience.createMany).toHaveBeenCalledWith({
       data: [
         expect.objectContaining({
@@ -297,7 +311,7 @@ describe('ResumeService', () => {
     const prisma = {
       resume: { findFirst: vi.fn().mockResolvedValue(null) },
     };
-    const service = new ResumeService(prisma as never, storageMock as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     await expect(service.get('user-1', 'resume-2')).rejects.toBeInstanceOf(
       NotFoundException,
@@ -324,7 +338,7 @@ describe('ResumeService', () => {
         update: vi.fn().mockResolvedValue(resumeMock({ title: 'Updated' })),
       },
     };
-    const service = new ResumeService(prisma as never, storageMock as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     await service.update('user-1', 'resume-1', { title: ' Updated ' });
 
@@ -341,7 +355,7 @@ describe('ResumeService', () => {
         update: vi.fn(),
       },
     };
-    const service = new ResumeService(prisma as never, storageMock as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     await expect(
       service.update('user-1', 'resume-2', { title: 'Updated' }),
@@ -360,7 +374,7 @@ describe('ResumeService', () => {
         count: vi.fn().mockResolvedValue(0),
       },
     };
-    const service = new ResumeService(prisma as never, storageMock as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     prisma.$transaction.mockImplementation((callback) => callback(prisma));
     await expect(service.remove('user-1', 'resume-1')).resolves.toEqual({
@@ -390,7 +404,7 @@ describe('ResumeService', () => {
         callback(tx),
       ),
     };
-    const service = new ResumeService(prisma as never, storageMock as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     await service.setPrimary('user-1', 'resume-1');
 
@@ -426,7 +440,7 @@ describe('ResumeService', () => {
         update: vi.fn(),
       },
     };
-    const service = new ResumeService(prisma as never, storageMock as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     await expect(service.publish('user-1', 'resume-1')).rejects.toMatchObject({
       response: {
@@ -454,7 +468,7 @@ describe('ResumeService', () => {
         update: vi.fn(),
       },
     };
-    const service = new ResumeService(prisma as never, storageMock as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     await expect(service.publish('user-1', 'resume-1')).rejects.toMatchObject({
       response: {
@@ -468,7 +482,7 @@ describe('ResumeService', () => {
       candidateProfile: { upsert: vi.fn().mockResolvedValue(profileMock()) },
       resume: { findMany: vi.fn().mockResolvedValue([]) },
     };
-    const service = new ResumeService(prisma as never);
+    const service = new ResumeService(prisma as never, storageMock);
 
     await expect(service.list('user-1')).resolves.toEqual([]);
     expect(prisma.candidateProfile.upsert).toHaveBeenCalledWith({

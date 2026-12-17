@@ -1,3 +1,4 @@
+import type { NotificationsService } from '../notifications/notifications.service.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   EmployerMemberRole,
@@ -26,7 +27,11 @@ function employerMemberMock() {
 }
 
 function notificationsMock() {
-  return { enqueue: vi.fn().mockResolvedValue(undefined) };
+  return {
+    enqueue: vi
+      .fn<NotificationsService['enqueue']>()
+      .mockResolvedValue(undefined),
+  };
 }
 
 describe('VacancyService', () => {

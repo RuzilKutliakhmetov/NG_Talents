@@ -2,6 +2,32 @@ import { describe, expect, it, vi } from 'vitest';
 import { CandidateService } from './candidate.service.js';
 
 describe('CandidateService', () => {
+  it('updates experience dates without clearing omitted dates and clears the end for a current job', async () => {
+    const candidateExperience = {
+      findFirst: vi
+        .fn()
+        .mockResolvedValue({
+          startDate: new Date('2022-01-01'),
+          isCurrent: false,
+        }),
+      update: vi.fn(),
+    };
+    const service = new CandidateService({ candidateExperience } as never);
+    await service.updateExperience('user', 'job', {
+      position: 'Lead',
+      endDate: '2024-01-01',
+    });
+    expect(candidateExperience.update).toHaveBeenLastCalledWith({
+      where: { id: 'job' },
+      data: { position: 'Lead', endDate: new Date('2024-01-01') },
+    });
+    await service.updateExperience('user', 'job', { isCurrent: true });
+    expect(candidateExperience.update).toHaveBeenLastCalledWith({
+      where: { id: 'job' },
+      data: { isCurrent: true, endDate: null },
+    });
+  });
+
   it('creates a candidate profile for the current user', async () => {
     const prisma = {
       candidateProfile: {

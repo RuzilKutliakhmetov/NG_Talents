@@ -6,7 +6,11 @@ export function validateEnvironment(config: Record<string, unknown>) {
     }
   }
 
-  const storageProvider = String(config.STORAGE_PROVIDER ?? 'local').toLowerCase();
+  const provider = config.STORAGE_PROVIDER ?? 'local';
+  if (typeof provider !== 'string') {
+    throw new Error('STORAGE_PROVIDER must be a string');
+  }
+  const storageProvider = provider.toLowerCase();
   const isS3Storage = storageProvider === 's3' || storageProvider === 'minio';
 
   if (isS3Storage) {

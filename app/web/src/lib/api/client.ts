@@ -1,3 +1,4 @@
+import { queryClient } from "@/lib/query/client";
 import axios, {
   type AxiosRequestConfig,
   type InternalAxiosRequestConfig,
@@ -6,7 +7,10 @@ import axios, {
 import { authStore } from "@/features/auth/store";
 import type { AuthTokenResponse } from "@/types/api";
 
-type RetriableRequestConfig = AxiosRequestConfig & { _retry?: boolean };
+type RetriableRequestConfig = AxiosRequestConfig & {
+  _retry?: boolean;
+  _generation?: number;
+};
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
 
@@ -45,64 +49,144 @@ function attachAccessToken(config: InternalAxiosRequestConfig): void {
   }
 }
 
+export const sessionKey = "ng-talents:session";
+let generation = 0;
 let refreshRequest: Promise<string> | null = null;
 
-function refreshAccessToken(): Promise<string> {
-  if (!refreshRequest) {
-    refreshRequest = apiClient
-        .post<AuthTokenResponse>("/auth/refresh")
-      .then(({ data }) => {
-        authStore.getState().setAccessToken(data.accessToken);
-        return data.accessToken;
-      })
-      .catch((error: unknown) => {
-        authStore.getState().clearSession();
-        throw error;
-      })
-      .finally(() => {
-        refreshRequest = null;
-      });
-  }
+export function resetSession(loading = false) {
+  generation++;
+  refreshRequest = null;
+  authStore.setState({
+    accessToken: null,
+    user: null,
+    status: loading ? "loading" : "unauthenticated",
+  });
+  queryClient.clear();
+}
 
+export function announceSession(action: "login" | "logout") {
+  try {
+    localStorage.setItem(
+      sessionKey,
+      action + ":" + Date.now() + ":" + Math.random(),
+    );
+  } catch {
+    // Storage can be disabled. Never persist credentials.
+  }
+}
+
+export async function withSessionLock<T>(task: () => Promise<T>): Promise<T> {
+  const expected = generation;
+  const run = () => {
+    ensureCurrent(expected);
+    return task();
+  };
+  return typeof navigator !== "undefined" && navigator.locks
+    ? navigator.locks.request(sessionKey, run)
+    : Promise.resolve().then(run);
+}
+
+function ensureCurrent(expected: number) {
+  if (generation !== expected) throw new axios.CanceledError("Session changed");
+}
+
+function sessionId(token: string): string {
+  return JSON.parse(
+    atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
+  ).sid;
+}
+
+// Caller holds the session lock, including during logout with an expired JWT.
+export async function rotateToken(): Promise<string> {
+  const expected = generation;
+  const previous = authStore.getState().accessToken;
+  const refresh = () =>
+    apiClient.post<AuthTokenResponse>("/auth/refresh", undefined, {
+      timeout: 15000,
+    });
+  try {
+    const { data } = await refresh().catch(async (error: unknown) => {
+      if (
+        !axios.isAxiosError(error) ||
+        error.response?.status !== 409 ||
+        error.response.data?.code !== "AUTH_REFRESH_CONFLICT"
+      )
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      ensureCurrent(expected);
+      return refresh();
+    });
+    ensureCurrent(expected);
+    if (previous && sessionId(previous) !== sessionId(data.accessToken)) {
+      resetSession();
+      throw new axios.CanceledError("Session changed");
+    }
+    authStore.getState().setAccessToken(data.accessToken);
+    return data.accessToken;
+  } catch (error) {
+    if (
+      expected === generation &&
+      axios.isAxiosError(error) &&
+      error.response?.status === 401
+    )
+      resetSession();
+    throw error;
+  }
+}
+
+export function refreshAccessToken(): Promise<string> {
+  if (!refreshRequest) {
+    const expected = generation;
+    refreshRequest = withSessionLock(rotateToken).finally(() => {
+      if (expected === generation) refreshRequest = null;
+    });
+  }
   return refreshRequest;
 }
 
-apiClient.interceptors.request.use((config) => {
-  attachAccessToken(config);
-  return config;
-});
+apiClient.interceptors.request.use(
+  (config) => {
+    const request = config as RetriableRequestConfig;
+    request._generation ??= generation;
+    ensureCurrent(request._generation);
+    attachAccessToken(config);
+    return config;
+  },
+  (error) => {
+    throw error;
+  },
+  { synchronous: true },
+);
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const expected = (response.config as RetriableRequestConfig)._generation;
+    if (expected !== undefined) ensureCurrent(expected);
+    return response;
+  },
   async (error: unknown) => {
-    if (!axios.isAxiosError(error)) {
-      return Promise.reject(error);
-    }
-
-    const request = error.config as
-      | RetriableRequestConfig
-      | undefined;
-
+    if (!axios.isAxiosError(error)) throw error;
+    const request = error.config as RetriableRequestConfig | undefined;
     if (
       error.response?.status !== 401 ||
       !request ||
-      isPublicAuthEndpoint(request.url)
-    ) {
-      return Promise.reject(error);
-    }
-
+      request._generation !== generation ||
+      isPublicAuthEndpoint(request.url) ||
+      request.url?.startsWith("/auth/logout")
+    )
+      throw error;
+    const current = authStore.getState();
+    if (current.status === "unauthenticated") throw error;
+    const stale =
+      current.accessToken &&
+      request.headers?.Authorization !== "Bearer " + current.accessToken;
     if (request._retry) {
-      authStore.getState().clearSession();
-      return Promise.reject(error);
+      if (!stale) resetSession();
+      throw error;
     }
-
     request._retry = true;
-
-    try {
-      await refreshAccessToken();
-      return apiClient(request);
-    } catch {
-      return Promise.reject(error);
-    }
+    if (!stale) await refreshAccessToken();
+    ensureCurrent(request._generation);
+    return apiClient(request);
   },
 );

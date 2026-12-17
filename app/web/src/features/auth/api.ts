@@ -1,9 +1,13 @@
-import { apiClient } from "@/lib/api/client";
-import { queryClient } from "@/lib/query/client";
+import axios from "axios";
+import {
+  apiClient,
+  withSessionLock,
+  resetSession,
+  announceSession,
+  rotateToken,
+} from "@/lib/api/client";
 import { authStore } from "@/features/auth/store";
 import type { ApiUser, AuthTokenResponse } from "@/types/api";
-
-export const AUTH_ME_QUERY_KEY = ["auth", "me"] as const;
 
 export interface LoginInput {
   email: string;
@@ -28,52 +32,44 @@ export async function register(input: RegisterInput): Promise<ApiUser> {
 }
 
 export async function login(input: LoginInput): Promise<ApiUser> {
-  const { data } = await apiClient.post<AuthTokenResponse>("/auth/login", input);
-  authStore.getState().setAccessToken(data.accessToken);
-
+  const token = await withSessionLock(async () => {
+    const { data } = await apiClient.post<AuthTokenResponse>(
+      "/auth/login",
+      input,
+      { timeout: 15000 },
+    );
+    resetSession(true);
+    authStore.getState().setAccessToken(data.accessToken);
+    announceSession("login");
+    return data.accessToken;
+  });
   try {
     const user = await getCurrentUser();
+    if (authStore.getState().accessToken !== token)
+      throw new axios.CanceledError("Session changed");
     authStore.getState().setUser(user);
     return user;
   } catch (error) {
-    authStore.getState().clearSession();
+    if (authStore.getState().accessToken === token) resetSession();
     throw error;
   }
 }
 
-export async function logout(): Promise<void> {
-  try {
-    await apiClient.post<{ success: true }>("/auth/logout");
-  } finally {
-    queryClient.clear();
-    authStore.getState().clearSession();
-  }
-}
-
-export async function logoutAll(): Promise<void> {
-  try {
-    await apiClient.post<{ success: true }>("/auth/logout-all");
-  } finally {
-    queryClient.clear();
-    authStore.getState().clearSession();
-  }
-}
-
-export async function refreshSessionAccessToken(
-  expectedUserId: string,
-): Promise<string | null> {
-  try {
-    const { data } = await apiClient.post<AuthTokenResponse>("/auth/refresh");
-    const currentUserId = authStore.getState().user?.id;
-    if (currentUserId !== expectedUserId) return null;
-
-    authStore.getState().setAccessToken(data.accessToken);
-    return data.accessToken;
-  } catch (error) {
-    if (authStore.getState().user?.id === expectedUserId) {
-      queryClient.clear();
-      authStore.getState().clearSession();
+function endSession(route: string) {
+  return withSessionLock(async () => {
+    const send = () => apiClient.post(route, undefined, { timeout: 15000 });
+    try {
+      await send();
+    } catch (error) {
+      if (!axios.isAxiosError(error) || error.response?.status !== 401)
+        throw error;
+      await rotateToken();
+      await send();
     }
-    throw error;
-  }
+    resetSession();
+    announceSession("logout");
+  });
 }
+
+export const logout = () => endSession("/auth/logout");
+export const logoutAll = () => endSession("/auth/logout-all");

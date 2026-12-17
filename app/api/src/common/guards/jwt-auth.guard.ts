@@ -1,3 +1,4 @@
+import { PrismaService } from '../../prisma/prisma.service.js';
 import {
   CanActivate,
   ExecutionContext,
@@ -13,6 +14,7 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly jwt: JwtService,
+    private readonly db: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext) {
@@ -30,9 +32,25 @@ export class JwtAuthGuard implements CanActivate {
     if (!token) throw new UnauthorizedException('Unauthorized');
     try {
       request.user = await this.jwt.verifyAsync(token);
-      return true;
     } catch {
       throw new UnauthorizedException('Unauthorized');
     }
+    const { sid, sub, role } = request.user;
+    if (
+      !sid ||
+      !sub ||
+      !role ||
+      !(await this.db.session.findFirst({
+        where: {
+          id: sid,
+          userId: sub,
+          expiresAt: { gt: new Date() },
+          user: { role, status: 'ACTIVE' },
+        },
+        select: { id: true },
+      }))
+    )
+      throw new UnauthorizedException('Session ended');
+    return true;
   }
 }

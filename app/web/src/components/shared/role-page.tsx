@@ -1,5 +1,6 @@
 "use client";
 
+import {toast} from "sonner";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useShallow } from "zustand/react/shallow";
@@ -105,7 +106,7 @@ export function RolePage({ role }: RolePageProps) {
               await logout();
               router.replace("/login");
             } catch {
-              router.replace("/login");
+              toast.error("Не удалось завершить сеанс. Повторите попытку.");
             }
           }}>Выйти</Button>
           <Button variant="outline" onClick={() => router.push("/")}>

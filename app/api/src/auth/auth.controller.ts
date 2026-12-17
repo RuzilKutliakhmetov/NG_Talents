@@ -62,22 +62,28 @@ export class AuthController {
 
   @Post('logout')
   async logout(
-    @CurrentUser() user: { sub: string },
+    @CurrentUser() user: { sub: string; sid: string },
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.auth.logout(user.sub, req.cookies?.[this.cookieName()]);
-    res.clearCookie(this.cookieName(), this.cookieOptions());
+    await this.auth.logout(user.sub, user.sid);
+    const cookie = req.cookies?.[this.cookieName()];
+    if (
+      typeof cookie === 'string' &&
+      cookie.startsWith(user.sid.replaceAll('-', '') + '.')
+    )
+      res.clearCookie(this.cookieName(), this.cookieOptions());
     return { success: true };
   }
 
   @Post('logout-all')
-  logoutAll(
+  async logoutAll(
     @CurrentUser() user: { sub: string },
     @Res({ passthrough: true }) res: Response,
   ) {
+    const result = await this.auth.logoutAll(user.sub);
     res.clearCookie(this.cookieName(), this.cookieOptions());
-    return this.auth.logoutAll(user.sub);
+    return result;
   }
 
   @Get('me')

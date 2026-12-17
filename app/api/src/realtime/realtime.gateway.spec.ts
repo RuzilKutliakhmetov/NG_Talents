@@ -6,6 +6,9 @@ function socketMock(token: unknown) {
   return {
     id: 'socket-1',
     handshake: { auth: { token } },
+    once: vi.fn(),
+    emit: vi.fn(),
+    connected: true,
     data: {} as Record<string, unknown>,
     join: vi.fn().mockResolvedValue(undefined),
     disconnect: vi.fn(),
@@ -17,6 +20,7 @@ describe('RealtimeGateway', () => {
     const emit = vi.fn();
     const to = vi.fn().mockReturnValue({ emit });
     const gateway = new RealtimeGateway(
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -52,6 +56,7 @@ describe('RealtimeGateway', () => {
       {} as never,
       redis as never,
       { getOrThrow: vi.fn().mockReturnValue('http://localhost:3001') } as never,
+      {} as never,
     );
     const namespace = {
       server: {
@@ -76,6 +81,8 @@ describe('RealtimeGateway', () => {
     const jwt = {
       verifyAsync: vi.fn().mockResolvedValue({
         sub: 'user-1',
+        sid: 'sid',
+        exp: Date.now() / 1000 + 60,
         role: UserRole.CANDIDATE,
       }),
     };
@@ -89,6 +96,7 @@ describe('RealtimeGateway', () => {
       prisma as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const client = socketMock('signed-access-token');
 
@@ -99,6 +107,7 @@ describe('RealtimeGateway', () => {
         id: 'user-1',
         role: UserRole.CANDIDATE,
         status: UserStatus.ACTIVE,
+        sessions: { some: { id: 'sid', expiresAt: { gt: expect.any(Date) } } },
       },
       select: { id: true },
     });
@@ -115,6 +124,7 @@ describe('RealtimeGateway', () => {
       prisma as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const client = socketMock(undefined);
 
@@ -126,10 +136,12 @@ describe('RealtimeGateway', () => {
     expect(prisma.user.findFirst).not.toHaveBeenCalled();
   });
 
-  it('disconnects tokens for inactive users without joining a room', async () => {
+  it('disconnects tokens for inactive users without joining the user room', async () => {
     const jwt = {
       verifyAsync: vi.fn().mockResolvedValue({
         sub: 'user-1',
+        sid: 'sid',
+        exp: Date.now() / 1000 + 60,
         role: UserRole.MODERATOR,
       }),
     };
@@ -139,12 +151,13 @@ describe('RealtimeGateway', () => {
       prisma as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const client = socketMock('signed-access-token');
 
     await gateway.handleConnection(client as never);
 
     expect(client.disconnect).toHaveBeenCalledWith(true);
-    expect(client.join).not.toHaveBeenCalled();
+    expect(client.join).not.toHaveBeenCalledWith('user:user-1');
   });
 });

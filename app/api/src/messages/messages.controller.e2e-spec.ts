@@ -1,3 +1,4 @@
+import { PrismaService } from '../prisma/prisma.service.js';
 import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import { APP_GUARD, Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
@@ -39,10 +40,14 @@ describe('Messages and notifications HTTP integration', () => {
   const jwt = {
     verifyAsync: vi.fn(async (token: string) => {
       if (token === 'candidate-access-token') {
-        return { sub: 'candidate-1', role: UserRole.CANDIDATE };
+        return {
+          sid: 'test-session',
+          sub: 'candidate-1',
+          role: UserRole.CANDIDATE,
+        };
       }
       if (token === 'admin-access-token') {
-        return { sub: 'admin-1', role: UserRole.ADMIN };
+        return { sid: 'test-session', sub: 'admin-1', role: UserRole.ADMIN };
       }
       throw new Error('Invalid token');
     }),
@@ -54,6 +59,12 @@ describe('Messages and notifications HTTP integration', () => {
       controllers: [MessagesController, NotificationsController],
       providers: [
         Reflector,
+        {
+          provide: PrismaService,
+          useValue: {
+            session: { findFirst: async () => ({ id: 'test-session' }) },
+          },
+        },
         { provide: JwtService, useValue: jwt },
         { provide: MessagesService, useValue: messages },
         { provide: NotificationsService, useValue: notifications },

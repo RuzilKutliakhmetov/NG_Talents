@@ -1,3 +1,4 @@
+import { SessionService } from '../auth/services/session.service.js';
 import { Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -17,6 +18,8 @@ import { RedisService } from '../redis/redis.service.js';
 
 interface AccessTokenPayload {
   sub: string;
+  sid: string;
+  exp: number;
   role: UserRole;
 }
 
@@ -45,7 +48,17 @@ export class RealtimeGateway
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly config: ConfigService,
+    private readonly sessions: SessionService,
   ) {}
+  private readonly disconnectRoom = (room: string) => {
+    this.server?.in(room).disconnectSockets(true);
+  };
+  onModuleInit() {
+    this.sessions.revocations.on('disconnect', this.disconnectRoom);
+  }
+  onModuleDestroy() {
+    this.sessions.revocations.off('disconnect', this.disconnectRoom);
+  }
 
   async afterInit(namespace: Namespace) {
     namespace.server.engine.opts.cors = {
@@ -75,22 +88,39 @@ export class RealtimeGateway
       }
 
       const payload = await this.jwt.verifyAsync<AccessTokenPayload>(token);
-      if (!payload.sub || !Object.values(UserRole).includes(payload.role)) {
+      if (
+        !payload.sid ||
+        !payload.exp ||
+        !payload.sub ||
+        !Object.values(UserRole).includes(payload.role)
+      ) {
         throw new UnauthorizedException();
       }
 
+      // Subscribe to revocations before validation, but never to user data yet.
+      await client.join(['session:' + payload.sid, 'sessions:' + payload.sub]);
       const user = await this.prisma.user.findFirst({
         where: {
           id: payload.sub,
           role: payload.role,
           status: UserStatus.ACTIVE,
+          sessions: {
+            some: { id: payload.sid, expiresAt: { gt: new Date() } },
+          },
         },
         select: { id: true },
       });
-      if (!user) throw new UnauthorizedException();
+      if (!user || !client.connected) throw new UnauthorizedException();
 
       client.data.userId = user.id;
       await client.join(this.userRoom(user.id));
+      const timer = setTimeout(
+        () => client.disconnect(true),
+        payload.exp * 1000 - Date.now(),
+      );
+      timer.unref();
+      client.once('disconnect', () => clearTimeout(timer));
+      client.emit('session:ready');
     } catch (error) {
       this.logger.warn(
         `Rejected unauthenticated realtime connection ${client.id}`,
@@ -109,7 +139,7 @@ export class RealtimeGateway
     delete client.data.userId;
   }
 
-  async onModuleDestroy() {
+  async onApplicationShutdown() {
     await Promise.all(
       [this.publisher, this.subscriber]
         .filter((client): client is Redis => client !== undefined)

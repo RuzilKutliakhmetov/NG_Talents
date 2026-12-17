@@ -43,7 +43,6 @@ export function CandidateNavigation() {
       router.replace("/login");
     } catch (error) {
       toast.error(normalizeApiError(error).message);
-      router.replace("/login");
     }
   };
 

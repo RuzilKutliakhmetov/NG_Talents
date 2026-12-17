@@ -17,6 +17,6 @@ import { SessionService } from './services/session.service.js';
   ],
   controllers: [AuthController],
   providers: [AuthService, PasswordService, SessionService],
-  exports: [AuthService, JwtModule],
+  exports: [AuthService, JwtModule, SessionService],
 })
 export class AuthModule {}

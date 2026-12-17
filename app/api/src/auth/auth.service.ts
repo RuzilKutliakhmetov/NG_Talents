@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   ConflictException,
   Injectable,
@@ -67,7 +68,7 @@ export class AuthService {
       data: { lastLoginAt: new Date() },
     });
     return {
-      accessToken: await this.accessToken(user.id, user.role),
+      accessToken: await this.accessToken(user.id, user.role, session.id),
       refreshToken: session.token,
       refreshExpiresAt: session.expiresAt,
     };
@@ -75,6 +76,11 @@ export class AuthService {
 
   async refresh(token: string) {
     const result = await this.sessions.rotate(token);
+    if (result.kind === 'conflict')
+      throw new ConflictException({
+        code: 'AUTH_REFRESH_CONFLICT',
+        message: 'Session refresh already in progress',
+      });
     if (result.kind === 'reused')
       throw new UnauthorizedException({
         code: 'AUTH_SESSION_REUSED',
@@ -97,6 +103,7 @@ export class AuthService {
       accessToken: await this.accessToken(
         result.session.user.id,
         result.session.user.role,
+        result.session.id,
       ),
       refreshToken: result.token,
       refreshExpiresAt: result.expiresAt,
@@ -113,12 +120,8 @@ export class AuthService {
     return this.publicUser(user);
   }
 
-  async logout(userId: string, token?: string) {
-    if (token) {
-      const result = await this.sessions.rotate(token);
-      if (result.kind === 'ok')
-        await this.sessions.invalidate(result.session.id);
-    }
+  async logout(userId: string, sid: string) {
+    await this.sessions.invalidate(sid, userId);
     return { success: true };
   }
 
@@ -126,9 +129,9 @@ export class AuthService {
     return this.sessions.invalidateAll(userId).then(() => ({ success: true }));
   }
 
-  private accessToken(userId: string, role: UserRole) {
+  private accessToken(userId: string, role: UserRole, sid: string) {
     return this.jwt.signAsync(
-      { sub: userId, role },
+      { sub: userId, role, sid, jti: randomUUID() },
       {
         expiresIn: this.config.getOrThrow<string>('jwt.accessExpiresIn') as any,
       },

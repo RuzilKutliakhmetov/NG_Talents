@@ -13,9 +13,11 @@ export class RateLimitGuard implements CanActivate {
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest();
     const key = `rate:${request.ip}:${request.route?.path ?? request.path}`;
+    const refreshing = request.path.endsWith('/auth/refresh');
     const count = await this.redis.incr(key);
-    if (count === 1) await this.redis.expire(key, 900);
-    if (count > 5) throw new HttpException('Too many requests', 429);
+    if (count === 1) await this.redis.expire(key, refreshing ? 60 : 900);
+    if (count > (refreshing ? 30 : 5))
+      throw new HttpException('Too many requests', 429);
     return true;
   }
 }

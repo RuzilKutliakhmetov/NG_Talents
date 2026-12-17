@@ -259,7 +259,8 @@ model Session {
 
   userId String
 
-  refreshTokenHash String
+  refreshTokenHash         String
+  previousRefreshTokenHash String?
 
   userAgent String?
   ipAddress String?

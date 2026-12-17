@@ -6,7 +6,7 @@ import { io, type Socket } from "socket.io-client";
 import { toast } from "sonner";
 
 import { authStore } from "@/features/auth/store";
-import { refreshSessionAccessToken } from "@/features/auth/api";
+import { refreshAccessToken, resetSession } from "@/lib/api/client";
 import { notificationKeys } from "@/features/notifications/hooks";
 import { conversationKeys } from "@/features/messages/hooks";
 
@@ -118,19 +118,24 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
     try {
       expiration = getTokenExpiration(accessToken);
     } catch {
-      queryClient.clear();
-      authStore.getState().clearSession();
+      resetSession();
       toast.error("Не удалось проверить сессию. Войдите снова.");
       return;
     }
-    const refreshDelay = expiration - Date.now() - 30_000;
-
+    const remaining = expiration - Date.now();
+    const refreshDelay =
+      remaining - Math.min(30000, Math.max(500, remaining / 3));
+    let refreshTimer: ReturnType<typeof setTimeout>;
+    let retryDelay = 2000;
     const refreshBeforeConnect = async () => {
+      if (disposed || authStore.getState().accessToken !== accessToken) return;
+      clearTimeout(refreshTimer);
       try {
-        await refreshSessionAccessToken(userId);
+        await refreshAccessToken();
       } catch {
-        if (!disposed) {
-          toast.error("Сессия завершилась. Войдите снова.");
+        if (!disposed && authStore.getState().accessToken === accessToken) {
+          refreshTimer = setTimeout(refreshBeforeConnect, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 60000);
         }
       }
     };
@@ -139,6 +144,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       void refreshBeforeConnect();
       return () => {
         disposed = true;
+        clearTimeout(refreshTimer);
       };
     }
 
@@ -231,12 +237,10 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
     const handleDisconnect = (reason: string) => {
       if (reason !== "io server disconnect") return;
-      queryClient.clear();
-      authStore.getState().clearSession();
-      toast.error("Сервер завершил сессию. Войдите снова.");
+      void refreshBeforeConnect();
     };
 
-    socket.on("connect", syncUserQueries);
+    socket.on("session:ready", syncUserQueries);
     socket.on("disconnect", handleDisconnect);
     socket.on("notifications:new", handleNotification);
     socket.on("notifications:unread_count", handleNotificationCount);
@@ -245,13 +249,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
     socket.on("messages:read", handleMessageRead);
     socket.connect();
 
-    const refreshTimer = setTimeout(() => {
-      void refreshSessionAccessToken(userId).catch(() => {
-        if (!disposed) {
-          toast.error("Сессия завершилась. Войдите снова.");
-        }
-      });
-    }, refreshDelay);
+    refreshTimer = setTimeout(refreshBeforeConnect, refreshDelay);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") syncUserQueries();
@@ -262,7 +260,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       disposed = true;
       clearTimeout(refreshTimer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      socket.off("connect", syncUserQueries);
+      socket.off("session:ready", syncUserQueries);
       socket.off("disconnect", handleDisconnect);
       socket.off("notifications:new", handleNotification);
       socket.off("notifications:unread_count", handleNotificationCount);

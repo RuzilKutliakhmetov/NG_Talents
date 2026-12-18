@@ -1,4 +1,4 @@
-import type { ApplicationStatus, UserRole } from "@/types/api";
+import type { ApplicationStatus, UserRole, VacancyStatus } from "@/types/api";
 
 export interface MessageSender {
   id: string;
@@ -23,11 +23,16 @@ export interface ConversationSummary {
   applicationStatus: ApplicationStatus;
   vacancyId: string;
   vacancyTitle: string;
+  organizationName: string;
   otherParticipant: {
     id: string;
     displayName: string;
     role: "CANDIDATE" | "EMPLOYER";
+    logoUrl?: string | null;
+    isOnline?: boolean;
+    lastActiveAt?: string | null;
   };
+  vacancyStatus: VacancyStatus;
   lastMessage: ConversationMessage | null;
   unreadCount: number;
   updatedAt: string;

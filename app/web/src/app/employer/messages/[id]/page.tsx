@@ -16,7 +16,7 @@ export default function EmployerConversationRoute({
     <Suspense
       fallback={
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
-          <Skeleton className="h-[min(42rem,calc(100vh-7rem))] rounded-2xl" />
+          <Skeleton className="h-[calc(100vh-7rem)] rounded-2xl" />
         </main>
       }
     >

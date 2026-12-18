@@ -1,5 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ApplicationStatus, UserRole } from '../../generated/prisma/client.js';
+import {
+  ApplicationStatus,
+  UserRole,
+  VacancyStatus,
+} from '../../generated/prisma/client.js';
 import { MessageResponseDto } from './message-response.dto.js';
 
 export class ConversationParticipantResponseDto {
@@ -11,6 +15,15 @@ export class ConversationParticipantResponseDto {
 
   @ApiProperty({ enum: [UserRole.CANDIDATE, UserRole.EMPLOYER] })
   role!: UserRole;
+
+  @ApiProperty({ nullable: true, required: false })
+  logoUrl?: string | null;
+
+  @ApiProperty({ required: false })
+  isOnline?: boolean;
+
+  @ApiProperty({ nullable: true, required: false })
+  lastActiveAt?: string | null;
 }
 
 export class ConversationSummaryResponseDto {
@@ -28,6 +41,9 @@ export class ConversationSummaryResponseDto {
 
   @ApiProperty()
   vacancyTitle!: string;
+
+  @ApiProperty()
+  organizationName!: string;
 
   @ApiProperty({ type: ConversationParticipantResponseDto })
   otherParticipant!: ConversationParticipantResponseDto;
@@ -79,6 +95,12 @@ export class ConversationDetailResponseDto {
 
   @ApiProperty()
   vacancyTitle!: string;
+
+  @ApiProperty()
+  organizationName!: string;
+
+  @ApiProperty({ enum: VacancyStatus })
+  vacancyStatus!: VacancyStatus;
 
   @ApiProperty({ type: ConversationParticipantResponseDto })
   otherParticipant!: ConversationParticipantResponseDto;

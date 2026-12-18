@@ -226,7 +226,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
     };
 
     const handleMessageRead = (payload: unknown) => {
-      if (!isMessageReadPayload(payload)) return;
+      if (!isMessageReadPayload(payload) || payload.updated <= 0) return;
       void queryClient.invalidateQueries({
         queryKey: conversationKeys.messages(userId, payload.conversationId),
       });

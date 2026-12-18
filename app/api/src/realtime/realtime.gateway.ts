@@ -114,6 +114,7 @@ export class RealtimeGateway
 
       client.data.userId = user.id;
       await client.join(this.userRoom(user.id));
+      await this.redis.set(this.lastActiveKey(user.id), new Date().toISOString());
       const timer = setTimeout(
         () => client.disconnect(true),
         payload.exp * 1000 - Date.now(),
@@ -135,8 +136,27 @@ export class RealtimeGateway
     }
   }
 
-  handleDisconnect(client: Socket) {
+  async handleDisconnect(client: Socket) {
+    const userId = client.data.userId as string | undefined;
     delete client.data.userId;
+    if (!userId) return;
+
+    try {
+      const sockets = await this.server
+        .in(this.userRoom(userId))
+        .fetchSockets();
+      if (sockets.length === 0) {
+        await this.redis.set(
+          this.lastActiveKey(userId),
+          new Date().toISOString(),
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `Could not record last active time for user ${userId}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+    }
   }
 
   async onApplicationShutdown() {
@@ -157,6 +177,39 @@ export class RealtimeGateway
         error instanceof Error ? error.stack : undefined,
       );
     }
+  }
+
+  async getPresence(userIds: string[]) {
+    if (userIds.length === 0)
+      return { isOnline: false, lastActiveAt: null };
+    const sockets = await this.server
+      .in(userIds.map((userId) => this.userRoom(userId)))
+      .fetchSockets();
+    if (sockets.length > 0)
+      return { isOnline: true, lastActiveAt: null };
+
+    const lastActiveValues = await Promise.all(
+      userIds.map((userId) => this.redis.get(this.lastActiveKey(userId))),
+    );
+    const lastActiveAt = lastActiveValues
+      .filter((value): value is string => value !== null)
+      .map((value) => Date.parse(value))
+      .filter(Number.isFinite)
+      .reduce<number | null>(
+        (latest, timestamp) =>
+          latest === null || timestamp > latest ? timestamp : latest,
+        null,
+      );
+
+    return {
+      isOnline: false,
+      lastActiveAt:
+        lastActiveAt === null ? null : new Date(lastActiveAt).toISOString(),
+    };
+  }
+
+  private lastActiveKey(userId: string) {
+    return `presence:last-active:${userId}`;
   }
 
   private userRoom(userId: string) {

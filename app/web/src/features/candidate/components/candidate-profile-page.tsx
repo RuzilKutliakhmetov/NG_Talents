@@ -1,9 +1,10 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -131,13 +132,21 @@ function CandidateProfileForm({ profile }: { profile: CandidateProfile }) {
       <form onSubmit={submit}>
         <fieldset disabled={save.isPending} className="min-w-0 space-y-5">
           <Card>
-            <CardHeader>
-              <CardTitle>Профиль кандидата</CardTitle>
-              {dirty ? (
-                <p className="text-sm text-amber-700">
-                  Есть несохранённые изменения
-                </p>
-              ) : null}
+            <CardHeader className="sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle>Профиль кандидата</CardTitle>
+                {dirty ? (
+                  <p className="text-sm text-amber-700">
+                    Есть несохранённые изменения
+                  </p>
+                ) : null}
+              </div>
+              <Link
+                href="/candidate/resumes"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                Мои резюме
+              </Link>
             </CardHeader>
             <CardContent>
               <div className="grid gap-5">

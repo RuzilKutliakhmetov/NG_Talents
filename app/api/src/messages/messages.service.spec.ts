@@ -10,6 +10,7 @@ import {
   NotificationType,
   UserRole,
   UserStatus,
+  VacancyStatus,
 } from '../generated/prisma/client.js';
 import { ConversationListQueryDto } from './dto/conversation-list-query.dto.js';
 import { MessagesService } from './messages.service.js';
@@ -31,11 +32,13 @@ function applicationConversation(candidateId = 'candidate-1') {
       vacancy: {
         id: 'vacancy-1',
         title: 'Оператор',
+        status: VacancyStatus.PUBLISHED,
         employerId: 'employer-1',
         employer: {
           id: 'employer-1',
           legalName: 'Работодатель',
           shortName: 'Компания',
+          logoStorageKey: 'employers/employer-1/logo.png',
         },
       },
     },
@@ -47,10 +50,122 @@ function notificationsMock() {
 }
 
 function realtimeMock() {
-  return { emitToUser: vi.fn() };
+  return {
+    emitToUser: vi.fn(),
+    getPresence: vi
+      .fn()
+      .mockResolvedValue({
+        isOnline: false,
+        lastActiveAt: null as string | null,
+      }),
+  };
+}
+
+function storageMock() {
+  return {
+    createDownloadUrl: vi.fn().mockResolvedValue('https://files.example/logo'),
+  };
 }
 
 describe('MessagesService', () => {
+  it('returns vacancy details and employer logo and online state to candidates', async () => {
+    const realtime = realtimeMock();
+    realtime.getPresence.mockResolvedValue({
+      isOnline: true,
+      lastActiveAt: null,
+    });
+    const storage = storageMock();
+    const prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'candidate-1',
+          role: UserRole.CANDIDATE,
+          status: UserStatus.ACTIVE,
+        }),
+      },
+      conversation: {
+        findUnique: vi.fn().mockResolvedValue(applicationConversation()),
+      },
+      employerMember: {
+        findMany: vi.fn().mockResolvedValue([{ userId: 'hr-1' }]),
+      },
+    };
+    const service = new MessagesService(
+      prisma as never,
+      notificationsMock() as never,
+      realtime as never,
+      storage as never,
+    );
+
+    const detail = await service.getConversation(
+      'candidate-1',
+      UserRole.CANDIDATE,
+      'conversation-1',
+    );
+
+    expect(detail).toMatchObject({
+      vacancyTitle: 'Оператор',
+      vacancyStatus: VacancyStatus.PUBLISHED,
+      otherParticipant: {
+        displayName: 'Компания',
+        logoUrl: 'https://files.example/logo',
+        isOnline: true,
+      },
+    });
+    expect(storage.createDownloadUrl).toHaveBeenCalledWith(
+      'employers/employer-1/logo.png',
+    );
+    expect(realtime.getPresence).toHaveBeenCalledWith(['hr-1']);
+  });
+
+  it('falls back to the latest employer login when no presence time is stored', async () => {
+    const realtime = realtimeMock();
+    realtime.getPresence.mockResolvedValue({
+      isOnline: false,
+      lastActiveAt: null,
+    });
+    const prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'candidate-1',
+          role: UserRole.CANDIDATE,
+          status: UserStatus.ACTIVE,
+        }),
+      },
+      conversation: {
+        findUnique: vi.fn().mockResolvedValue(applicationConversation()),
+      },
+      employerMember: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            userId: 'hr-1',
+            user: {
+              lastLoginAt: new Date('2026-12-17T08:00:00.000Z'),
+              status: UserStatus.ACTIVE,
+            },
+          },
+        ]),
+      },
+    };
+    const service = new MessagesService(
+      prisma as never,
+      notificationsMock() as never,
+      realtime as never,
+      storageMock() as never,
+    );
+
+    const detail = await service.getConversation(
+      'candidate-1',
+      UserRole.CANDIDATE,
+      'conversation-1',
+    );
+
+    expect(detail.otherParticipant).toMatchObject({
+      isOnline: false,
+      lastActiveAt: '2026-12-17T08:00:00.000Z',
+    });
+  });
+
   it('masks hidden candidate names in conversation and message history', async () => {
     const conversation = applicationConversation();
     Object.assign(conversation.application.candidate, {
@@ -85,6 +200,7 @@ describe('MessagesService', () => {
       db as never,
       notificationsMock() as never,
       realtimeMock() as never,
+      storageMock() as never,
     );
     const args = ['hr', UserRole.EMPLOYER, conversation.id] as const;
     expect(
@@ -112,6 +228,7 @@ describe('MessagesService', () => {
       prisma as never,
       notificationsMock() as never,
       realtimeMock() as never,
+      storageMock() as never,
     );
 
     await expect(
@@ -149,6 +266,7 @@ describe('MessagesService', () => {
       prisma as never,
       notificationsMock() as never,
       realtimeMock() as never,
+      storageMock() as never,
     );
 
     await expect(
@@ -171,6 +289,7 @@ describe('MessagesService', () => {
       prisma as never,
       notificationsMock() as never,
       realtimeMock() as never,
+      storageMock() as never,
     );
 
     await expect(
@@ -216,6 +335,7 @@ describe('MessagesService', () => {
       prisma as never,
       notificationsMock() as never,
       realtimeMock() as never,
+      storageMock() as never,
     );
 
     const result = await service.sendMessage(
@@ -259,6 +379,7 @@ describe('MessagesService', () => {
       prisma as never,
       notificationsMock() as never,
       realtimeMock() as never,
+      storageMock() as never,
     );
 
     await expect(
@@ -291,6 +412,7 @@ describe('MessagesService', () => {
       prisma as never,
       notificationsMock() as never,
       realtimeMock() as never,
+      storageMock() as never,
     );
 
     await expect(
@@ -343,6 +465,7 @@ describe('MessagesService', () => {
       prisma as never,
       notifications as never,
       realtimeMock() as never,
+      storageMock() as never,
     );
 
     const result = await service.sendMessage(
@@ -396,6 +519,7 @@ describe('MessagesService', () => {
       prisma as never,
       notificationsMock() as never,
       realtime as never,
+      storageMock() as never,
     );
 
     const result = await service.markRead(
@@ -417,6 +541,52 @@ describe('MessagesService', () => {
       'employer-1',
       'messages:read',
       expect.objectContaining({ readerId: 'candidate-1', updated: 2 }),
+    );
+  });
+
+  it('does not emit read receipts when no incoming messages were updated', async () => {
+    const realtime = realtimeMock();
+    const prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'candidate-1',
+          role: UserRole.CANDIDATE,
+          status: UserStatus.ACTIVE,
+        }),
+      },
+      conversation: {
+        findUnique: vi.fn().mockResolvedValue(applicationConversation()),
+      },
+      employerMember: {
+        findMany: vi.fn().mockResolvedValue([{ userId: 'employer-1' }]),
+      },
+      message: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        count: vi.fn().mockResolvedValue(0),
+      },
+    };
+    const service = new MessagesService(
+      prisma as never,
+      notificationsMock() as never,
+      realtime as never,
+      storageMock() as never,
+    );
+
+    await service.markRead(
+      'candidate-1',
+      UserRole.CANDIDATE,
+      'conversation-1',
+    );
+
+    expect(realtime.emitToUser).not.toHaveBeenCalledWith(
+      'employer-1',
+      'messages:read',
+      expect.anything(),
+    );
+    expect(realtime.emitToUser).toHaveBeenCalledWith(
+      'candidate-1',
+      'messages:unread_count',
+      { count: 0 },
     );
   });
 });

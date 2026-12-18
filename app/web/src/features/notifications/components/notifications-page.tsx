@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { CheckCheck, ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -102,15 +102,13 @@ export function NotificationsPage() {
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              render={<Link href="/notifications/preferences" />}
+            <Link
+              href="/notifications/preferences"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
             >
               <Settings2 aria-hidden="true" />
               Настройки
-            </Button>
+            </Link>
             <Button
               type="button"
               variant="secondary"

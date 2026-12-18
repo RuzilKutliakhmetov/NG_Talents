@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -71,15 +71,13 @@ export function NotificationPreferencesPage() {
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
       <div className="mb-5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          render={<Link href="/notifications" />}
+        <Link
+          href="/notifications"
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
         >
           <ArrowLeft aria-hidden="true" />
           К уведомлениям
-        </Button>
+        </Link>
       </div>
       <Card>
         <CardHeader>

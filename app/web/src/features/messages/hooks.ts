@@ -46,12 +46,17 @@ export function useConversations(params: ConversationListParams) {
   });
 }
 
-export function useConversation(conversationId: string) {
+export function useConversation(
+  conversationId: string,
+  refreshPresence = false,
+) {
   const userId = useCurrentUserId();
   return useQuery({
     queryKey: conversationKeys.detail(userId, conversationId),
     queryFn: () => getConversation(conversationId),
     enabled: Boolean(userId && conversationId),
+    refetchInterval: refreshPresence ? 30_000 : false,
+    refetchIntervalInBackground: refreshPresence,
   });
 }
 

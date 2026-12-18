@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { AuthGuard } from "@/features/auth/components/auth-guard";
 import { EmployerNavigation } from "@/features/employer/components/employer-navigation";
+import { EmployerMessagesWidget } from "@/features/messages/components/candidate-messages-widget";
 
 export default function EmployerLayout({ children }: { children: ReactNode }) {
   return (
@@ -9,6 +10,7 @@ export default function EmployerLayout({ children }: { children: ReactNode }) {
       <div className="flex min-h-screen flex-col bg-muted/20">
         <EmployerNavigation />
         {children}
+        <EmployerMessagesWidget />
       </div>
     </AuthGuard>
   );

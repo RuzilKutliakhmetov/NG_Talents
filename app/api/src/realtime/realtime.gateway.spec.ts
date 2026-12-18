@@ -36,6 +36,44 @@ describe('RealtimeGateway', () => {
     });
   });
 
+  it('returns live state or the latest stored activity for selected users', async () => {
+    const fetchSockets = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: 'socket-1' }])
+      .mockResolvedValueOnce([]);
+    const inRoom = vi.fn().mockReturnValue({ fetchSockets });
+    const redis = {
+      get: vi
+        .fn()
+        .mockResolvedValueOnce('2026-12-17T09:30:00.000Z')
+        .mockResolvedValueOnce(null),
+    };
+    const gateway = new RealtimeGateway(
+      {} as never,
+      {} as never,
+      redis as never,
+      {} as never,
+      {} as never,
+    );
+    gateway.server = { in: inRoom } as never;
+
+    await expect(gateway.getPresence(['user-1', 'user-2'])).resolves.toEqual({
+      isOnline: true,
+      lastActiveAt: null,
+    });
+
+    expect(inRoom).toHaveBeenCalledWith(['user:user-1', 'user:user-2']);
+    expect(fetchSockets).toHaveBeenCalledOnce();
+    await expect(gateway.getPresence(['user-1', 'user-2'])).resolves.toEqual({
+      isOnline: false,
+      lastActiveAt: '2026-12-17T09:30:00.000Z',
+    });
+    await expect(gateway.getPresence([])).resolves.toEqual({
+      isOnline: false,
+      lastActiveAt: null,
+    });
+  });
+
   it('initializes the cross-instance Redis adapter and uses configured CORS', async () => {
     const publisher = {
       connect: vi.fn().mockResolvedValue(undefined),
@@ -91,10 +129,11 @@ describe('RealtimeGateway', () => {
         findFirst: vi.fn().mockResolvedValue({ id: 'user-1' }),
       },
     };
+    const redis = { set: vi.fn().mockResolvedValue('OK') };
     const gateway = new RealtimeGateway(
       jwt as never,
       prisma as never,
-      {} as never,
+      redis as never,
       {} as never,
       {} as never,
     );
@@ -113,7 +152,35 @@ describe('RealtimeGateway', () => {
     });
     expect(client.data.userId).toBe('user-1');
     expect(client.join).toHaveBeenCalledWith('user:user-1');
+    expect(redis.set).toHaveBeenCalledWith(
+      'presence:last-active:user-1',
+      expect.any(String),
+    );
     expect(client.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('records last activity after the user disconnects their final socket', async () => {
+    const redis = { set: vi.fn().mockResolvedValue('OK') };
+    const fetchSockets = vi.fn().mockResolvedValue([]);
+    const gateway = new RealtimeGateway(
+      {} as never,
+      {} as never,
+      redis as never,
+      {} as never,
+      {} as never,
+    );
+    gateway.server = {
+      in: vi.fn().mockReturnValue({ fetchSockets }),
+    } as never;
+    const client = socketMock('signed-access-token');
+    client.data.userId = 'user-1';
+
+    await gateway.handleDisconnect(client as never);
+
+    expect(redis.set).toHaveBeenCalledWith(
+      'presence:last-active:user-1',
+      expect.any(String),
+    );
   });
 
   it('disconnects sockets without an access token', async () => {

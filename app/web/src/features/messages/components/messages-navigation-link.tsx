@@ -1,35 +1,35 @@
 "use client";
 
-import Link from "next/link";
 import { MessageSquare } from "lucide-react";
+import Link from "next/link";
 
-import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { useMessageUnreadCount } from "@/features/messages/hooks";
-import { cn } from "cn";
 
 interface MessagesNavigationLinkProps {
   href: string;
 }
 
-export function MessagesNavigationLink({
-  href,
-}: MessagesNavigationLinkProps) {
+export function MessagesNavigationLink({ href }: MessagesNavigationLinkProps) {
   const unreadQuery = useMessageUnreadCount();
   const count = unreadQuery.data ?? 0;
 
   return (
     <Link
       href={href}
-      aria-label={
-        count > 0 ? `Сообщения, непрочитанных: ${count}` : "Сообщения"
-      }
-      className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+      aria-label={count > 0 ? `Сообщения, непрочитанных: ${count}` : "Чаты"}
+      className={buttonVariants({
+        variant: "ghost",
+        size: "icon",
+        className: "relative",
+      })}
     >
       <MessageSquare aria-hidden="true" />
-      Сообщения
+
       {count > 0 ? (
-        <Badge variant="secondary">{count > 99 ? "99+" : count}</Badge>
+        <span className="absolute -top-1 -right-1 min-w-5 rounded-full bg-destructive px-1 text-center text-[10px] leading-5 text-destructive-foreground">
+          {count > 99 ? "99+" : count}
+        </span>
       ) : null}
     </Link>
   );

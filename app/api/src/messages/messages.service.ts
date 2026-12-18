@@ -16,10 +16,12 @@ import {
   Prisma,
   UserRole,
   UserStatus,
+  VacancyStatus,
 } from '../generated/prisma/client.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+import { StorageService } from '../storage/storage.service.js';
 import { ConversationListQueryDto } from './dto/conversation-list-query.dto.js';
 import { MessageHistoryQueryDto } from './dto/message-history-query.dto.js';
 import { SendMessageDto } from './dto/send-message.dto.js';
@@ -73,9 +75,15 @@ const conversationListInclude = {
         select: {
           id: true,
           title: true,
+          status: true,
           employerId: true,
           employer: {
-            select: { id: true, legalName: true, shortName: true },
+            select: {
+              id: true,
+              legalName: true,
+              shortName: true,
+              logoStorageKey: true,
+            },
           },
         },
       },
@@ -106,9 +114,15 @@ const conversationDetailInclude = {
         select: {
           id: true,
           title: true,
+          status: true,
           employerId: true,
           employer: {
-            select: { id: true, legalName: true, shortName: true },
+            select: {
+              id: true,
+              legalName: true,
+              shortName: true,
+              logoStorageKey: true,
+            },
           },
         },
       },
@@ -131,6 +145,7 @@ export class MessagesService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly realtime: RealtimeGateway,
+    private readonly storage: StorageService,
   ) {}
 
   async listConversations(
@@ -185,12 +200,29 @@ export class MessagesService {
   }
 
   async getConversation(userId: string, role: UserRole, id: string) {
-    const { conversation, actor } = await this.assertConversationAccess(
-      userId,
-      role,
-      id,
-    );
-    return this.toConversationDetail(conversation, actor.role);
+    const { conversation, actor, employerMemberIds, employerLastLoginAt } =
+      await this.assertConversationAccess(userId, role, id);
+    const detail = this.toConversationDetail(conversation, actor.role);
+    if (actor.role !== UserRole.CANDIDATE) return detail;
+
+    const logoStorageKey =
+      conversation.application.vacancy.employer.logoStorageKey;
+    const presence = await this.realtime.getPresence(employerMemberIds);
+    const lastActiveAt =
+      [presence.lastActiveAt, employerLastLoginAt?.toISOString() ?? null]
+        .filter((value): value is string => value !== null)
+        .sort((left, right) => Date.parse(right) - Date.parse(left))[0] ?? null;
+    return {
+      ...detail,
+      otherParticipant: {
+        ...detail.otherParticipant,
+        logoUrl: logoStorageKey
+          ? await this.storage.createDownloadUrl(logoStorageKey)
+          : null,
+        isOnline: presence.isOnline,
+        lastActiveAt: presence.isOnline ? null : lastActiveAt,
+      },
+    };
   }
 
   async getMessages(
@@ -348,19 +380,21 @@ export class MessagesService {
     });
     const unread = await this.unreadCount(userId, role);
     this.realtime.emitToUser(userId, 'messages:unread_count', unread);
-    for (const participantId of participantIds) {
-      if (participantId !== userId) {
-        try {
-          this.realtime.emitToUser(participantId, 'messages:read', {
-            conversationId,
-            readerId: userId,
-            updated: result.count,
-          });
-        } catch (error) {
-          this.logger.warn(
-            `Read receipt for conversation ${conversationId} could not be pushed to participant ${participantId}`,
-            error instanceof Error ? error.stack : undefined,
-          );
+    if (result.count > 0) {
+      for (const participantId of participantIds) {
+        if (participantId !== userId) {
+          try {
+            this.realtime.emitToUser(participantId, 'messages:read', {
+              conversationId,
+              readerId: userId,
+              updated: result.count,
+            });
+          } catch (error) {
+            this.logger.warn(
+              `Read receipt for conversation ${conversationId} could not be pushed to participant ${participantId}`,
+              error instanceof Error ? error.stack : undefined,
+            );
+          }
         }
       }
     }
@@ -443,9 +477,21 @@ export class MessagesService {
         employerId,
         memberRole: { in: allowedEmployerMemberRoles },
       },
-      select: { userId: true },
+      select: {
+        userId: true,
+        user: { select: { lastLoginAt: true, status: true } },
+      },
     });
     const employerMemberIds = members.map(({ userId: id }) => id);
+    const employerLastLoginAt = members.reduce<Date | null>(
+      (latest, member) =>
+        member.user?.status === UserStatus.ACTIVE &&
+        member.user.lastLoginAt &&
+        (!latest || member.user.lastLoginAt > latest)
+          ? member.user.lastLoginAt
+          : latest,
+      null,
+    );
     const isCandidate =
       actor.role === UserRole.CANDIDATE && application.candidateId === userId;
     const isEmployerMember =
@@ -465,6 +511,8 @@ export class MessagesService {
             ? employerMemberIds
             : actor.employerMemberIds,
       },
+      employerMemberIds,
+      employerLastLoginAt,
       application,
       participantIds: [
         ...new Set([application.candidateId, ...employerMemberIds]),
@@ -520,6 +568,9 @@ export class MessagesService {
       applicationStatus: application.status,
       vacancyId: application.vacancy.id,
       vacancyTitle: application.vacancy.title,
+      organizationName:
+        application.vacancy.employer.shortName ??
+        application.vacancy.employer.legalName,
       otherParticipant: this.otherParticipant(application, role),
       lastMessage: conversation.messages[0]
         ? visibleMessage(
@@ -546,6 +597,10 @@ export class MessagesService {
       applicationStatus: application.status,
       vacancyId: application.vacancy.id,
       vacancyTitle: application.vacancy.title,
+      organizationName:
+        application.vacancy.employer.shortName ??
+        application.vacancy.employer.legalName,
+      vacancyStatus: application.vacancy.status,
       otherParticipant: this.otherParticipant(application, role),
     };
   }
@@ -588,11 +643,17 @@ export class MessagesService {
   }
 
   private applicationWhere(actor: ActorContext): Prisma.ApplicationWhereInput {
+    const activeVacancy = {
+      status: { notIn: [VacancyStatus.CLOSED, VacancyStatus.ARCHIVED] },
+    } satisfies Prisma.VacancyWhereInput;
     return actor.role === UserRole.CANDIDATE
-      ? { candidateId: actor.userId }
+      ? { candidateId: actor.userId, vacancy: { is: activeVacancy } }
       : {
           vacancy: {
-            is: { employerId: { in: actor.employerIds } },
+            is: {
+              employerId: { in: actor.employerIds },
+              ...activeVacancy,
+            },
           },
         };
   }

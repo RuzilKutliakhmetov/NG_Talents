@@ -14,6 +14,10 @@ export interface UploadedFileInput {
   mimetype?: string;
 }
 
+export function normalizeUploadedFileName(value: string): string {
+  return value.replace(/[\\/]/g, '_').trim();
+}
+
 export function validateUploadedFile(file: UploadedFileInput | undefined) {
   if (!file?.buffer || file.buffer.length === 0)
     throw new BadRequestException({
@@ -36,7 +40,7 @@ export function validateUploadedFile(file: UploadedFileInput | undefined) {
     });
 
   const extension = mimeType === 'application/pdf' ? 'pdf' : 'docx';
-  const originalName = (file.originalname ?? '').replace(/[\\/]/g, '_').trim();
+  const originalName = normalizeUploadedFileName(file.originalname ?? '');
   if (!originalName)
     throw new BadRequestException({
       code: 'FILE_NAME_REQUIRED',

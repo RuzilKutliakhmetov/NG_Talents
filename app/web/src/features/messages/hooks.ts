@@ -14,6 +14,7 @@ import {
   getConversationMessages,
   getConversations,
   getMessageUnreadCount,
+  getMessageTemplates,
   markConversationRead,
   sendConversationMessage,
 } from "./api";
@@ -28,7 +29,13 @@ export const conversationKeys = {
   detail: (userId: string | null, conversationId: string) =>
     [...conversationKeys.all, userId, "conversation", conversationId] as const,
   messages: (userId: string | null, conversationId: string) =>
-    [...conversationKeys.all, userId, "conversation", conversationId, "history"] as const,
+    [
+      ...conversationKeys.all,
+      userId,
+      "conversation",
+      conversationId,
+      "history",
+    ] as const,
   unreadCount: (userId: string | null) =>
     [...conversationKeys.all, userId, "unread-count"] as const,
 };
@@ -84,12 +91,26 @@ export function useMessageUnreadCount() {
   });
 }
 
+export function useMessageTemplates(enabled = true) {
+  const userId = useCurrentUserId();
+  return useQuery({
+    queryKey: [...conversationKeys.all, userId, "templates"],
+    queryFn: getMessageTemplates,
+    enabled: Boolean(userId && enabled),
+  });
+}
+
 export function useSendMessage(conversationId: string) {
   const queryClient = useQueryClient();
   const userId = useCurrentUserId();
   return useMutation({
-    mutationFn: (input: { body: string; clientMessageId: string }) =>
-      sendConversationMessage(conversationId, input),
+    mutationFn: ({
+      input,
+      files,
+    }: {
+      input: { body: string; clientMessageId: string; replyToId?: string };
+      files?: File[];
+    }) => sendConversationMessage(conversationId, input, files),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({

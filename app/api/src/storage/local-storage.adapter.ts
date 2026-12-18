@@ -113,6 +113,7 @@ export class LocalStorageAdapter implements StoragePort {
   async createDownloadUrl(
     key: string,
     expiresIn = this.options.presignedUrlExpiresSeconds,
+    downloadName?: string,
   ) {
     const url = new URL(this.options.publicBaseUrl);
     if (url.pathname.replace(/\/+$/, '') === '/storage')
@@ -122,6 +123,7 @@ export class LocalStorageAdapter implements StoragePort {
       key,
       expires,
       signature: this.sign(key, expires).toString('hex'),
+      ...(downloadName ? { name: downloadName } : {}),
     }).toString();
     return url.toString();
   }

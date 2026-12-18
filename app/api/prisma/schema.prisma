@@ -214,6 +214,7 @@ model User {
   candidateProfile CandidateProfile?
 
   employerMemberships EmployerMember[]
+  messageTemplatesCreated EmployerMessageTemplate[]
 
   applications Application[] @relation("CandidateApplications")
 
@@ -386,6 +387,7 @@ model Employer {
   updatedAt DateTime @updatedAt
 
   members EmployerMember[]
+  messageTemplates EmployerMessageTemplate[]
 
   vacancies Vacancy[]
 
@@ -421,6 +423,22 @@ model EmployerMember {
   @@index([employerId])
   @@index([userId])
   @@map("employer_members")
+}
+
+model EmployerMessageTemplate {
+  id        String   @id @default(uuid())
+  employerId String
+  createdById String
+  title     String
+  body      String   @db.VarChar(5000)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  employer  Employer @relation(fields: [employerId], references: [id], onDelete: Cascade)
+  createdBy User     @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([employerId, updatedAt])
+  @@map("employer_message_templates")
 }
 
 // ============================================================
@@ -793,6 +811,8 @@ model Message {
 
   body String @db.VarChar(5000)
 
+  replyToId String?
+
   readAt DateTime?
 
   createdAt DateTime @default(now())
@@ -801,10 +821,30 @@ model Message {
 
   sender User @relation(fields: [senderId], references: [id], onDelete: Restrict)
 
+  replyTo Message? @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies Message[] @relation("MessageReplies")
+  attachments MessageAttachment[]
+
   @@unique([conversationId, senderId, clientMessageId])
   @@index([conversationId, createdAt, id])
   @@index([conversationId, readAt, senderId])
+  @@index([replyToId])
   @@map("messages")
+}
+
+model MessageAttachment {
+  id           String   @id @default(uuid())
+  messageId    String
+  storageKey   String   @unique
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@map("message_attachments")
 }
 
 // ============================================================

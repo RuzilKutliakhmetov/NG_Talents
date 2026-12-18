@@ -70,6 +70,7 @@ export class CandidateDocumentController {
   @ApiResponse({ status: 201 })
   @UseInterceptors(
     FileInterceptor('file', {
+      defParamCharset: 'utf8',
       limits: { fileSize: STORAGE_FILE_MAX_SIZE_BYTES },
     }),
   )

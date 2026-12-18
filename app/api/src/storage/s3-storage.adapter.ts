@@ -133,10 +133,33 @@ export class S3StorageAdapter implements StoragePort {
   createDownloadUrl(
     key: string,
     expiresIn = this.options.presignedUrlExpiresSeconds,
+    downloadName?: string,
   ) {
+    const safeName = downloadName?.replace(/[\r\n"]/g, '_').trim();
+    const encodedName = safeName
+      ? encodeURIComponent(safeName).replace(
+          /['()*]/g,
+          (character) =>
+            `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+        )
+      : undefined;
+    const extension = safeName?.includes('.')
+      ? safeName.slice(safeName.lastIndexOf('.'))
+      : '';
+    const asciiName = safeName
+      ? `download${extension.replace(/[^\x20-\x7e]/g, '')}`
+      : undefined;
     return getSignedUrl(
       this.client,
-      new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
+      new GetObjectCommand({
+        Bucket: this.options.bucket,
+        Key: key,
+        ...(downloadName
+          ? {
+              ResponseContentDisposition: `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`,
+            }
+          : {}),
+      }),
       { expiresIn },
     );
   }

@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { io, type Socket } from "socket.io-client";
 import { toast } from "sonner";
@@ -12,6 +19,12 @@ import { conversationKeys } from "@/features/messages/hooks";
 
 interface RealtimeProviderProps {
   children: ReactNode;
+}
+
+const RealtimeSocketContext = createContext<Socket | null>(null);
+
+export function useRealtimeSocket() {
+  return useContext(RealtimeSocketContext);
 }
 
 interface CountPayload {
@@ -96,6 +109,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
   const userId = authStore((state) => state.user?.id ?? null);
   const accessToken = authStore((state) => state.accessToken);
   const previousUserId = useRef<string | null>(null);
+  const [socket, setSocket] = useState<Socket | null>(null);
 
   useEffect(() => {
     const previous = previousUserId.current;
@@ -111,7 +125,9 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
   }, [queryClient, userId]);
 
   useEffect(() => {
-    if (!userId || !accessToken) return;
+    if (!userId || !accessToken) {
+      return;
+    }
 
     let disposed = false;
     let expiration: number;
@@ -163,7 +179,6 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
     });
-
     const syncUserQueries = () => {
       void queryClient.invalidateQueries({
         queryKey: notificationKeys.lists(userId),
@@ -240,7 +255,11 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       void refreshBeforeConnect();
     };
 
-    socket.on("session:ready", syncUserQueries);
+    const handleSessionReady = () => {
+      setSocket(socket);
+      syncUserQueries();
+    };
+    socket.on("session:ready", handleSessionReady);
     socket.on("disconnect", handleDisconnect);
     socket.on("notifications:new", handleNotification);
     socket.on("notifications:unread_count", handleNotificationCount);
@@ -260,7 +279,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       disposed = true;
       clearTimeout(refreshTimer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      socket.off("session:ready", syncUserQueries);
+      socket.off("session:ready", handleSessionReady);
       socket.off("disconnect", handleDisconnect);
       socket.off("notifications:new", handleNotification);
       socket.off("notifications:unread_count", handleNotificationCount);
@@ -268,8 +287,13 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       socket.off("messages:unread_count", handleMessageCount);
       socket.off("messages:read", handleMessageRead);
       socket.disconnect();
+      setSocket((current) => (current === socket ? null : current));
     };
   }, [accessToken, queryClient, userId]);
 
-  return children;
+  return (
+    <RealtimeSocketContext.Provider value={socket}>
+      {children}
+    </RealtimeSocketContext.Provider>
+  );
 }

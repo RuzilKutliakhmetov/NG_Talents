@@ -7,6 +7,7 @@ import {
   OnGatewayInit,
   WebSocketGateway,
   WebSocketServer,
+  SubscribeMessage,
 } from '@nestjs/websockets';
 import { JwtService } from '@nestjs/jwt';
 import { createAdapter } from '@socket.io/redis-adapter';
@@ -114,7 +115,10 @@ export class RealtimeGateway
 
       client.data.userId = user.id;
       await client.join(this.userRoom(user.id));
-      await this.redis.set(this.lastActiveKey(user.id), new Date().toISOString());
+      await this.redis.set(
+        this.lastActiveKey(user.id),
+        new Date().toISOString(),
+      );
       const timer = setTimeout(
         () => client.disconnect(true),
         payload.exp * 1000 - Date.now(),
@@ -133,6 +137,55 @@ export class RealtimeGateway
           error instanceof Error ? error.stack : undefined,
         );
       }
+    }
+  }
+
+  @SubscribeMessage('messages:typing')
+  async handleMessageTyping(
+    client: Socket,
+    payload: { conversationId?: unknown; isTyping?: unknown },
+  ) {
+    const userId = client.data.userId as string | undefined;
+    const conversationId =
+      typeof payload?.conversationId === 'string'
+        ? payload.conversationId
+        : null;
+    const isTyping = payload?.isTyping === true;
+    if (!userId || !conversationId) return;
+
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: {
+        application: {
+          select: {
+            candidateId: true,
+            vacancy: {
+              select: {
+                employerId: true,
+                employer: { select: { members: { select: { userId: true } } } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!conversation) return;
+
+    const participantIds = [
+      conversation.application.candidateId,
+      ...conversation.application.vacancy.employer.members.map(
+        (member) => member.userId,
+      ),
+    ];
+    if (!participantIds.includes(userId)) return;
+
+    for (const participantId of participantIds) {
+      if (participantId === userId) continue;
+      this.emitToUser(participantId, 'messages:typing', {
+        conversationId,
+        userId,
+        isTyping,
+      });
     }
   }
 
@@ -180,13 +233,11 @@ export class RealtimeGateway
   }
 
   async getPresence(userIds: string[]) {
-    if (userIds.length === 0)
-      return { isOnline: false, lastActiveAt: null };
+    if (userIds.length === 0) return { isOnline: false, lastActiveAt: null };
     const sockets = await this.server
       .in(userIds.map((userId) => this.userRoom(userId)))
       .fetchSockets();
-    if (sockets.length > 0)
-      return { isOnline: true, lastActiveAt: null };
+    if (sockets.length > 0) return { isOnline: true, lastActiveAt: null };
 
     const lastActiveValues = await Promise.all(
       userIds.map((userId) => this.redis.get(this.lastActiveKey(userId))),

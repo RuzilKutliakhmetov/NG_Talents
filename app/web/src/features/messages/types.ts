@@ -15,6 +15,19 @@ export interface ConversationMessage {
   sender: MessageSender;
   readAt: string | null;
   createdAt: string;
+  replyTo: {
+    id: string;
+    body: string;
+    sender: MessageSender;
+  } | null;
+  attachments: {
+    id: string;
+    originalName: string;
+    mimeType: string;
+    sizeBytes: number;
+    fileUrl: string;
+    downloadUrl: string;
+  }[];
 }
 
 export interface ConversationSummary {
@@ -59,11 +72,14 @@ export type MessagePage = PaginatedPage<ConversationMessage>;
 export interface ConversationListParams {
   page: number;
   limit: number;
+  search?: string;
+  unreadOnly?: boolean;
 }
 
 export interface SendMessageInput {
   body: string;
   clientMessageId: string;
+  replyToId?: string;
 }
 
 export type MessagingRole = Extract<UserRole, "CANDIDATE" | "EMPLOYER">;

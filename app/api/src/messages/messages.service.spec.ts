@@ -5,6 +5,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
+import { INTERCEPTORS_METADATA } from '@nestjs/common/constants';
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
+import express from 'express';
+import { of } from 'rxjs';
+import request from 'supertest';
+import { MessagesController } from './messages.controller.js';
 import {
   ApplicationStatus,
   NotificationType,
@@ -52,17 +58,16 @@ function notificationsMock() {
 function realtimeMock() {
   return {
     emitToUser: vi.fn(),
-    getPresence: vi
-      .fn()
-      .mockResolvedValue({
-        isOnline: false,
-        lastActiveAt: null as string | null,
-      }),
+    getPresence: vi.fn().mockResolvedValue({
+      isOnline: false,
+      lastActiveAt: null as string | null,
+    }),
   };
 }
 
 function storageMock() {
   return {
+    putObject: vi.fn(),
     createDownloadUrl: vi.fn().mockResolvedValue('https://files.example/logo'),
   };
 }
@@ -424,77 +429,113 @@ describe('MessagesService', () => {
     expect(findUnique).not.toHaveBeenCalled();
   });
 
-  it('persists a new message and queues notifications for the other participants', async () => {
-    const created = {
-      id: 'message-1',
-      conversationId: 'conversation-1',
-      senderId: 'candidate-1',
-      body: 'Здравствуйте',
-      sender: { id: 'candidate-1', role: UserRole.CANDIDATE },
-      readAt: null,
-      createdAt: new Date(),
-    };
-    const tx = {
-      message: { create: vi.fn().mockResolvedValue(created) },
-      conversation: { update: vi.fn().mockResolvedValue({}) },
-    };
-    const notifications = notificationsMock();
-    const prisma = {
-      user: {
-        findUnique: vi.fn().mockResolvedValue({
-          id: 'candidate-1',
-          role: UserRole.CANDIDATE,
-          status: UserStatus.ACTIVE,
-        }),
-      },
-      conversation: {
-        findUnique: vi.fn().mockResolvedValue(applicationConversation()),
-      },
-      employerMember: {
-        findMany: vi.fn().mockResolvedValue([{ userId: 'employer-1' }]),
-      },
-      message: {
-        findUnique: vi.fn().mockResolvedValue(null),
-        count: vi.fn().mockResolvedValue(0),
-      },
-      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) =>
-        callback(tx),
-      ),
-    };
-    const service = new MessagesService(
-      prisma as never,
-      notifications as never,
-      realtimeMock() as never,
-      storageMock() as never,
-    );
+  it.each([false, true])(
+    'persists a message and queues notifications (multipart: %s)',
+    async (multipart) => {
+      const created = {
+        id: 'message-1',
+        conversationId: 'conversation-1',
+        senderId: 'candidate-1',
+        body: 'Здравствуйте',
+        sender: { id: 'candidate-1', role: UserRole.CANDIDATE },
+        readAt: null,
+        createdAt: new Date(),
+      };
+      const tx = {
+        message: { create: vi.fn().mockResolvedValue(created) },
+        conversation: { update: vi.fn().mockResolvedValue({}) },
+      };
+      const notifications = notificationsMock();
+      const prisma = {
+        user: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'candidate-1',
+            role: UserRole.CANDIDATE,
+            status: UserStatus.ACTIVE,
+          }),
+        },
+        conversation: {
+          findUnique: vi.fn().mockResolvedValue(applicationConversation()),
+        },
+        employerMember: {
+          findMany: vi.fn().mockResolvedValue([{ userId: 'employer-1' }]),
+        },
+        message: {
+          findUnique: vi.fn().mockResolvedValue(null),
+          count: vi.fn().mockResolvedValue(0),
+        },
+        $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) =>
+          callback(tx),
+        ),
+      };
+      const service = new MessagesService(
+        prisma as never,
+        notifications as never,
+        realtimeMock() as never,
+        storageMock() as never,
+      );
 
-    const result = await service.sendMessage(
-      'candidate-1',
-      UserRole.CANDIDATE,
-      'conversation-1',
-      {
-        body: ' Здравствуйте ',
-        clientMessageId: 'f53d9dad-0ee1-4fa2-9004-08e152aad14e',
-      },
-    );
+      const name = 'Резюме — Пётр Сидоров.pdf';
+      const files: {
+        originalname: string;
+        buffer: Buffer;
+        mimetype: string;
+      }[] = [];
+      if (multipart) {
+        const [Interceptor] = Reflect.getMetadata(
+          INTERCEPTORS_METADATA,
+          MessagesController.prototype.sendMessage,
+        );
+        const app = express();
+        app.post('/', async (req, res) => {
+          await new Interceptor().intercept(
+            new ExecutionContextHost([req, res]),
+            { handle: () => of(null) },
+          );
+          files.push(...(req as any).files);
+          res.sendStatus(200);
+        });
+        await request(app)
+          .post('/')
+          .attach('files', Buffer.from('pdf'), name)
+          .expect(200);
+      }
+      const result = await service.sendMessage(
+        'candidate-1',
+        UserRole.CANDIDATE,
+        'conversation-1',
+        {
+          body: ' Здравствуйте ',
+          clientMessageId: 'f53d9dad-0ee1-4fa2-9004-08e152aad14e',
+        },
+        files,
+      );
 
-    expect(result).toBe(created);
-    expect(tx.message.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          body: 'Здравствуйте',
-          senderId: 'candidate-1',
+      if (multipart) {
+        expect(
+          tx.message.create.mock.calls[0][0].data.attachments.create[0]
+            .originalName,
+        ).toBe(name);
+      } else {
+        expect(result).toBe(created);
+      }
+      expect(tx.message.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            body: 'Здравствуйте',
+            senderId: 'candidate-1',
+          }),
         }),
-      }),
-    );
-    expect(notifications.enqueue).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({
-        userIds: ['employer-1'],
-        type: NotificationType.NEW_MESSAGE,
-      }),
-    );
-  });
+      );
+      expect(notifications.enqueue).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          userIds: ['employer-1'],
+          type: NotificationType.NEW_MESSAGE,
+        }),
+      );
+    },
+  );
 
   it('marks only incoming messages in an accessible conversation as read', async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 2 });
@@ -572,11 +613,7 @@ describe('MessagesService', () => {
       storageMock() as never,
     );
 
-    await service.markRead(
-      'candidate-1',
-      UserRole.CANDIDATE,
-      'conversation-1',
-    );
+    await service.markRead('candidate-1', UserRole.CANDIDATE, 'conversation-1');
 
     expect(realtime.emitToUser).not.toHaveBeenCalledWith(
       'employer-1',

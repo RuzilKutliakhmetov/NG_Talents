@@ -10,6 +10,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { extname } from 'node:path';
 import {
   EmployerMemberRole,
   NotificationType,
@@ -22,9 +23,12 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { StorageService } from '../storage/storage.service.js';
+import { createStorageKey } from '../storage/storage-key.js';
+import { normalizeUploadedFileName } from '../storage/uploaded-file.js';
 import { ConversationListQueryDto } from './dto/conversation-list-query.dto.js';
 import { MessageHistoryQueryDto } from './dto/message-history-query.dto.js';
 import { SendMessageDto } from './dto/send-message.dto.js';
+import { MessageTemplateDto } from './dto/message-template.dto.js';
 
 function visibleMessage<T extends { sender: { role: UserRole } }>(
   message: T,
@@ -56,6 +60,10 @@ const messageSenderSelect = {
   lastName: true,
   role: true,
 } satisfies Prisma.UserSelect;
+
+const messageReplyInclude = {
+  sender: { select: messageSenderSelect },
+} satisfies Prisma.MessageInclude;
 
 const conversationListInclude = {
   application: {
@@ -92,7 +100,10 @@ const conversationListInclude = {
   messages: {
     take: 1,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    include: { sender: { select: messageSenderSelect } },
+    include: {
+      sender: { select: messageSenderSelect },
+      replyTo: { include: messageReplyInclude },
+    },
   },
 } satisfies Prisma.ConversationInclude;
 
@@ -154,7 +165,7 @@ export class MessagesService {
     query: ConversationListQueryDto,
   ) {
     const actor = await this.getActorContext(userId, role);
-    const where = this.conversationWhere(actor);
+    const where = this.conversationWhere(actor, query);
     const [conversations, total] = await this.prisma.$transaction([
       this.prisma.conversation.findMany({
         where,
@@ -240,7 +251,11 @@ export class MessagesService {
     const [descendingItems, total] = await this.prisma.$transaction([
       this.prisma.message.findMany({
         where,
-        include: { sender: { select: messageSenderSelect } },
+        include: {
+          sender: { select: messageSenderSelect },
+          replyTo: { include: messageReplyInclude },
+          attachments: true,
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (query.page - 1) * query.limit,
         take: query.limit,
@@ -249,15 +264,19 @@ export class MessagesService {
     ]);
 
     return {
-      items: descendingItems
-        .reverse()
-        .map((m) =>
-          visibleMessage(
-            m,
-            role,
-            !profileVisible(application.candidate.candidateProfile),
+      items: await Promise.all(
+        descendingItems
+          .reverse()
+          .map(async (m) =>
+            this.messageWithAttachmentUrls(
+              visibleMessage(
+                m,
+                role,
+                !profileVisible(application.candidate.candidateProfile),
+              ),
+            ),
           ),
-        ),
+      ),
       pagination: {
         page: query.page,
         limit: query.limit,
@@ -272,6 +291,11 @@ export class MessagesService {
     role: UserRole,
     conversationId: string,
     dto: SendMessageDto,
+    files: Array<{
+      buffer?: Buffer;
+      originalname?: string;
+      mimetype?: string;
+    }> = [],
   ) {
     const { conversation, participantIds, application } =
       await this.assertConversationAccess(userId, role, conversationId);
@@ -283,6 +307,36 @@ export class MessagesService {
       });
     }
 
+    if (dto.replyToId) {
+      const replyTarget = await this.prisma.message.findFirst({
+        where: { id: dto.replyToId, conversationId },
+        select: { id: true },
+      });
+      if (!replyTarget) {
+        throw new NotFoundException({
+          code: 'REPLY_MESSAGE_NOT_FOUND',
+          message: 'Reply target message not found',
+        });
+      }
+    }
+
+    const attachments = files.map((file) => this.validateMessageFile(file));
+    const uploadedKeys: string[] = [];
+    for (const attachment of attachments) {
+      const key = createStorageKey(
+        'message',
+        conversationId,
+        attachment.extension,
+      );
+      await this.storage.putObject(
+        key,
+        attachment.buffer,
+        attachment.mimeType,
+        attachment.sizeBytes,
+      );
+      uploadedKeys.push(key);
+    }
+
     const uniqueWhere = {
       conversationId_senderId_clientMessageId: {
         conversationId,
@@ -292,9 +346,18 @@ export class MessagesService {
     };
     const existing = await this.prisma.message.findUnique({
       where: uniqueWhere,
-      include: { sender: { select: messageSenderSelect } },
+      include: {
+        sender: { select: messageSenderSelect },
+        replyTo: { include: messageReplyInclude },
+        attachments: true,
+      },
     });
-    if (existing) return this.returnExisting(existing, body);
+    if (existing) {
+      await Promise.all(
+        uploadedKeys.map((key) => this.storage.deleteObject(key)),
+      );
+      return this.returnExisting(existing, body);
+    }
 
     let message: Prisma.MessageGetPayload<{
       include: { sender: { select: typeof messageSenderSelect } };
@@ -307,8 +370,23 @@ export class MessagesService {
             senderId: userId,
             clientMessageId: dto.clientMessageId,
             body,
+            replyToId: dto.replyToId,
+            attachments: attachments.length
+              ? {
+                  create: attachments.map((attachment, index) => ({
+                    storageKey: uploadedKeys[index],
+                    originalName: attachment.originalName,
+                    mimeType: attachment.mimeType,
+                    sizeBytes: attachment.sizeBytes,
+                  })),
+                }
+              : undefined,
           },
-          include: { sender: { select: messageSenderSelect } },
+          include: {
+            sender: { select: messageSenderSelect },
+            replyTo: { include: messageReplyInclude },
+            attachments: true,
+          },
         });
         await tx.conversation.update({
           where: { id: conversationId },
@@ -331,6 +409,18 @@ export class MessagesService {
         return created;
       });
     } catch (error) {
+      await Promise.all(
+        uploadedKeys.map(async (key) => {
+          try {
+            await this.storage.deleteObject(key);
+          } catch (cleanupError) {
+            this.logger.warn(
+              `Could not remove orphaned message attachment ${key}`,
+              cleanupError instanceof Error ? cleanupError.stack : undefined,
+            );
+          }
+        }),
+      );
       if (this.isUniqueError(error)) {
         const duplicate = await this.prisma.message.findUnique({
           where: uniqueWhere,
@@ -347,7 +437,65 @@ export class MessagesService {
       conversationId,
       !profileVisible(application.candidate.candidateProfile),
     );
-    return message;
+    return attachments.length
+      ? this.messageWithAttachmentUrls(message)
+      : message;
+  }
+
+  private validateMessageFile(file: {
+    buffer?: Buffer;
+    originalname?: string;
+    mimetype?: string;
+  }) {
+    const allowed = new Set([
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ]);
+    if (
+      !file.buffer ||
+      !file.originalname ||
+      !file.mimetype ||
+      !allowed.has(file.mimetype)
+    )
+      throw new BadRequestException(
+        'Only PDF, DOCX, JPEG, PNG and WEBP files are allowed',
+      );
+    if (file.buffer.length === 0 || file.buffer.length > 20 * 1024 * 1024)
+      throw new BadRequestException(
+        'Attachment size must be between 1 byte and 20 MB',
+      );
+    const originalName = normalizeUploadedFileName(file.originalname);
+    if (!originalName) throw new BadRequestException('File name is required');
+    return {
+      buffer: file.buffer,
+      originalName,
+      mimeType: file.mimetype,
+      sizeBytes: file.buffer.length,
+      extension: extname(originalName).toLowerCase().replace('.', ''),
+    };
+  }
+
+  private async messageWithAttachmentUrls(message: any) {
+    return {
+      ...message,
+      attachments: await Promise.all(
+        (message.attachments ?? []).map(async (attachment: any) => ({
+          id: attachment.id,
+          originalName: attachment.originalName,
+          mimeType: attachment.mimeType,
+          sizeBytes: attachment.sizeBytes,
+          fileUrl: await this.storage.createDownloadUrl(attachment.storageKey),
+          downloadUrl: await this.storage.createDownloadUrl(
+            attachment.storageKey,
+            undefined,
+            attachment.originalName,
+          ),
+        })),
+      ),
+    };
   }
 
   async unreadCount(userId: string, role: UserRole) {
@@ -362,6 +510,44 @@ export class MessagesService {
       },
     });
     return { count };
+  }
+
+  async listTemplates(userId: string, role: UserRole) {
+    const actor = await this.getActorContext(userId, role);
+    if (role !== UserRole.EMPLOYER) throw new ForbiddenException();
+    return this.prisma.employerMessageTemplate.findMany({
+      where: { employerId: { in: actor.employerIds } },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
+
+  async createTemplate(
+    userId: string,
+    role: UserRole,
+    dto: MessageTemplateDto,
+  ) {
+    const actor = await this.getActorContext(userId, role);
+    if (role !== UserRole.EMPLOYER || actor.employerIds.length === 0)
+      throw new ForbiddenException();
+    return this.prisma.employerMessageTemplate.create({
+      data: {
+        employerId: actor.employerIds[0],
+        createdById: userId,
+        title: dto.title.trim(),
+        body: dto.body.trim(),
+      },
+    });
+  }
+
+  async deleteTemplate(userId: string, role: UserRole, id: string) {
+    const actor = await this.getActorContext(userId, role);
+    if (role !== UserRole.EMPLOYER) throw new ForbiddenException();
+    const template = await this.prisma.employerMessageTemplate.findFirst({
+      where: { id, employerId: { in: actor.employerIds } },
+    });
+    if (!template) throw new NotFoundException('Template not found');
+    await this.prisma.employerMessageTemplate.delete({ where: { id } });
+    return { deleted: true };
   }
 
   async markRead(userId: string, role: UserRole, conversationId: string) {
@@ -636,10 +822,82 @@ export class MessagesService {
 
   private conversationWhere(
     actor: ActorContext,
+    query?: ConversationListQueryDto,
   ): Prisma.ConversationWhereInput {
-    return {
+    const where: Prisma.ConversationWhereInput = {
       application: { is: this.applicationWhere(actor) },
     };
+    const search = query?.search?.trim();
+    if (search) {
+      where.OR = [
+        {
+          application: {
+            is: {
+              vacancy: {
+                is: { title: { contains: search, mode: 'insensitive' } },
+              },
+            },
+          },
+        },
+        {
+          application: {
+            is: {
+              vacancy: {
+                is: {
+                  employer: {
+                    is: {
+                      legalName: { contains: search, mode: 'insensitive' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        {
+          application: {
+            is: {
+              vacancy: {
+                is: {
+                  employer: {
+                    is: {
+                      shortName: { contains: search, mode: 'insensitive' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        {
+          application: {
+            is: {
+              candidate: {
+                is: { firstName: { contains: search, mode: 'insensitive' } },
+              },
+            },
+          },
+        },
+        {
+          application: {
+            is: {
+              candidate: {
+                is: { lastName: { contains: search, mode: 'insensitive' } },
+              },
+            },
+          },
+        },
+      ];
+    }
+    if (query?.unreadOnly) {
+      where.messages = {
+        some: {
+          senderId: this.incomingSenderFilter(actor),
+          readAt: null,
+        },
+      };
+    }
+    return where;
   }
 
   private applicationWhere(actor: ActorContext): Prisma.ApplicationWhereInput {

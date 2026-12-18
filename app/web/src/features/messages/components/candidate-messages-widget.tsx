@@ -29,6 +29,24 @@ function lastMessagePreview(conversation: ConversationSummary): string {
   return `${sender}: ${message.body}`;
 }
 
+function getConversationTitle(
+  conversation: ConversationSummary,
+  role: "CANDIDATE" | "EMPLOYER",
+): string {
+  return role === "EMPLOYER"
+    ? conversation.otherParticipant.displayName
+    : conversation.vacancyTitle;
+}
+
+function getConversationSubtitle(
+  conversation: ConversationSummary,
+  role: "CANDIDATE" | "EMPLOYER",
+): string {
+  return role === "EMPLOYER"
+    ? conversation.vacancyTitle
+    : conversation.organizationName;
+}
+
 function formatConversationDate(value: string): string {
   const date = new Date(value);
   const today = new Date();
@@ -177,6 +195,7 @@ function AuthenticatedMessagesWidget({
               conversationId={selectedConversationId}
               role={role}
               embedded
+              inWidget
               onBack={() => setSelectedConversationId(null)}
             />
           ) : conversationsQuery.isPending ? (
@@ -218,10 +237,10 @@ function AuthenticatedMessagesWidget({
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold">
-                        {conversation.vacancyTitle}
+                        {getConversationTitle(conversation, role)}
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">
-                        {conversation.organizationName}
+                        {getConversationSubtitle(conversation, role)}
                       </span>
                       <span className="mt-1 block truncate text-xs">
                         {lastMessagePreview(conversation)}

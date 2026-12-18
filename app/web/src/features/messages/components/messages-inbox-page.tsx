@@ -4,14 +4,16 @@ import {
 	ChevronLeft,
 	ChevronRight,
 	MessageSquare,
+	Search,
 	UserRound,
 } from 'lucide-react'
 import Link from 'next/link'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { authStore } from '@/features/auth/store'
 import { normalizeApiError } from '@/lib/api/api-error'
@@ -51,6 +53,24 @@ function getLastMessagePreview(
 	return `${prefix}${message.body}`
 }
 
+function getConversationTitle(
+	conversation: ConversationSummary,
+	role: MessagesInboxPageProps['role'],
+): string {
+	return role === 'EMPLOYER'
+		? conversation.otherParticipant.displayName
+		: conversation.vacancyTitle
+}
+
+function getConversationSubtitle(
+	conversation: ConversationSummary,
+	role: MessagesInboxPageProps['role'],
+): string {
+	return role === 'EMPLOYER'
+		? conversation.vacancyTitle
+		: conversation.organizationName
+}
+
 function formatConversationDate(value: string): string {
 	const date = new Date(value)
 	const today = new Date()
@@ -75,22 +95,62 @@ function formatConversationDate(value: string): string {
 export function MessagesInboxPage({ role }: MessagesInboxPageProps) {
 	const currentUserId = authStore(state => state.user?.id)
 	const [page, setPage] = useState(1)
+	const [searchInput, setSearchInput] = useState('')
+	const [search, setSearch] = useState('')
+	const [unreadOnly, setUnreadOnly] = useState(false)
 	const [selectedConversationId, setSelectedConversationId] = useState<
 		string | null
 	>(null)
-	const params = { page, limit: 20 }
+	const params = {
+		page,
+		limit: 20,
+		search: search.trim() || undefined,
+		unreadOnly,
+	}
 	const conversationsQuery = useConversations(params)
 	const unreadQuery = useMessageUnreadCount()
 	const conversations = conversationsQuery.data
 	const totalPages = conversations?.pagination.totalPages ?? 0
 	const routePrefix = role === 'CANDIDATE' ? '/candidate' : '/employer'
 
+	useEffect(() => {
+		const timer = window.setTimeout(() => {
+			setSearch(searchInput.trim())
+			setPage(1)
+		}, 350)
+		return () => window.clearTimeout(timer)
+	}, [searchInput])
+
 	return (
 		<main className='flex w-full flex-1 flex-col px-3 py-4 sm:px-6 sm:py-8'>
 			<Card className='flex h-[calc(100dvh-9rem)] min-h-144 w-full shrink-0 flex-col gap-0 py-2'>
 				<CardHeader className='shrink-0 border-b sm:flex-row sm:items-center sm:justify-between pb-2!'>
-					<div>
+					<div className='flex flex-row gap-2 sm:flex-row sm:items-center sm:gap-4'>
 						<CardTitle className='text-xl'>Чаты</CardTitle>
+						<div className='mt-3 flex flex-wrap items-center gap-2'>
+							<div className='relative min-w-56 flex-1'>
+								<Search className='pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground' />
+								<Input
+									value={searchInput}
+									placeholder='Поиск по чатам'
+									className='pl-8'
+									onChange={event => {
+										setSearchInput(event.target.value)
+									}}
+								/>
+							</div>
+							<Button
+								type='button'
+								variant={unreadOnly ? 'secondary' : 'outline'}
+								size='sm'
+								onClick={() => {
+									setUnreadOnly(value => !value)
+									setPage(1)
+								}}
+							>
+								Непрочитанные
+							</Button>
+						</div>
 						{unreadQuery.isError ? (
 							<p className='mt-1 text-xs text-destructive'>
 								Не удалось обновить счётчик сообщений.
@@ -161,7 +221,7 @@ export function MessagesInboxPage({ role }: MessagesInboxPageProps) {
 											<span className='min-w-0 flex-1'>
 												<span className='flex flex-wrap items-center gap-x-2 gap-y-1'>
 													<span className='truncate font-semibold'>
-														{conversation.vacancyTitle}
+														{getConversationTitle(conversation, role)}
 													</span>
 													<Badge variant='outline'>
 														{applicationStatusLabels[
@@ -170,7 +230,7 @@ export function MessagesInboxPage({ role }: MessagesInboxPageProps) {
 													</Badge>
 												</span>
 												<span className='mt-1 block truncate text-sm text-muted-foreground'>
-													{conversation.organizationName}
+													{getConversationSubtitle(conversation, role)}
 												</span>
 												<span className='mt-1 block truncate text-sm text-muted-foreground'>
 													{getLastMessagePreview(conversation, currentUserId)}

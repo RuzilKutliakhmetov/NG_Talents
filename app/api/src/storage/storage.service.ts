@@ -34,8 +34,10 @@ export class StorageService implements StoragePort {
     return this.storage.exists(key);
   }
 
-  createDownloadUrl(key: string, expiresIn?: number) {
-    return this.storage.createDownloadUrl(key, expiresIn);
+  createDownloadUrl(key: string, expiresIn?: number, downloadName?: string) {
+    return downloadName === undefined
+      ? this.storage.createDownloadUrl(key, expiresIn)
+      : this.storage.createDownloadUrl(key, expiresIn, downloadName);
   }
 
   checkHealth() {

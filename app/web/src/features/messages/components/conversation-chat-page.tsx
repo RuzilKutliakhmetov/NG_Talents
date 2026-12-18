@@ -1,9 +1,20 @@
 'use client'
 
 import { ScrollArea } from '@base-ui/react/scroll-area'
-import { ArrowLeft, Check, CheckCheck, Send, UserRound } from 'lucide-react'
+import {
+	ArrowLeft,
+	BriefcaseBusiness,
+	Check,
+	CheckCheck,
+	Download,
+	ExternalLink,
+	FileText,
+	Paperclip,
+	Reply,
+	Send,
+	UserRound,
+} from 'lucide-react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import {
 	Fragment,
 	useEffect,
@@ -20,13 +31,18 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { authStore } from '@/features/auth/store'
+import { useRealtimeSocket } from '@/features/realtime/realtime-provider'
 import { normalizeApiError } from '@/lib/api/api-error'
 import type { VacancyStatus } from '@/types/api'
+import { createMessageTemplate } from '../api'
 
+import { cn } from 'cn'
+import Image from 'next/image'
 import {
 	useConversation,
 	useConversationMessages,
 	useMarkConversationRead,
+	useMessageTemplates,
 	useSendMessage,
 } from '../hooks'
 import type { ConversationMessage } from '../types'
@@ -42,10 +58,29 @@ const vacancyStatusLabels: Record<VacancyStatus, string> = {
 	ARCHIVED: 'В архиве',
 }
 
+const defaultMessageTemplates = [
+	{
+		id: 'interview',
+		title: 'Приглашение на собеседование',
+		body: 'Здравствуйте! Хотим пригласить вас на собеседование по вакансии «{{vacancyTitle}}». Подскажите, когда вам удобно созвониться?',
+	},
+	{
+		id: 'documents',
+		title: 'Запрос документов',
+		body: 'Здравствуйте! Для продолжения рассмотрения отклика пришлите, пожалуйста, необходимые документы.',
+	},
+	{
+		id: 'thanks',
+		title: 'Благодарность за отклик',
+		body: 'Спасибо за отклик на вакансию «{{vacancyTitle}}». Мы изучим резюме и вернёмся с ответом.',
+	},
+]
+
 interface ConversationChatPageProps {
 	conversationId: string
 	role: 'CANDIDATE' | 'EMPLOYER'
 	embedded?: boolean
+	inWidget?: boolean
 	onBack?: () => void
 }
 
@@ -103,7 +138,7 @@ function formatLastActiveAt(value: string | null | undefined): string {
 	return 'Был онлайн недавно'
 }
 
-function getSenderName(message: ConversationMessage): string {
+function getSenderName(message: Pick<ConversationMessage, 'sender'>): string {
 	return [message.sender.firstName, message.sender.lastName]
 		.filter(Boolean)
 		.join(' ')
@@ -118,16 +153,30 @@ function resizeMessageDraft(textarea: HTMLTextAreaElement): void {
 		textarea.scrollHeight > maxHeight ? 'auto' : 'hidden'
 }
 
+function formatFileSize(size: number): string {
+	if (size < 1024) return `${size} Б`
+	if (size < 1024 * 1024) return `${Math.round(size / 1024)} КБ`
+	return `${(size / (1024 * 1024)).toFixed(1)} МБ`
+}
+
 export function ConversationChatPage({
 	conversationId,
 	role,
 	embedded = false,
+	inWidget = false,
 	onBack,
 }: ConversationChatPageProps) {
-	const router = useRouter()
 	const currentUserId = authStore(state => state.user?.id)
 	const [draft, setDraft] = useState('')
+	const [replyTo, setReplyTo] = useState<ConversationMessage | null>(null)
+	const [attachments, setAttachments] = useState<File[]>([])
+	const [templatesOpen, setTemplatesOpen] = useState(false)
+	const showTemplates = role === 'EMPLOYER' && !inWidget
+	const attachmentInputRef = useRef<HTMLInputElement>(null)
+	const [isOtherParticipantTyping, setIsOtherParticipantTyping] =
+		useState(false)
 	const draftTextareaRef = useRef<HTMLTextAreaElement>(null)
+	const loadedDraftKeyRef = useRef<string | null>(null)
 	const [retryRequest, setRetryRequest] = useState<{
 		body: string
 		clientMessageId: string
@@ -145,6 +194,75 @@ export function ConversationChatPage({
 	const { fetchNextPage, hasNextPage, isFetchingNextPage } = messagesQuery
 	const { mutate: markRead } = useMarkConversationRead(conversationId)
 	const sendMessage = useSendMessage(conversationId)
+	const realtimeSocket = useRealtimeSocket()
+	const templatesQuery = useMessageTemplates(showTemplates)
+	const draftStorageKey = currentUserId
+		? `ng-talents:messages:draft:${currentUserId}:${conversationId}`
+		: null
+
+	useEffect(() => {
+		if (!draftStorageKey) {
+			loadedDraftKeyRef.current = null
+			// eslint-disable-next-line react-hooks/set-state-in-effect
+			setDraft('')
+			return
+		}
+		try {
+			setDraft(window.localStorage.getItem(draftStorageKey) ?? '')
+			loadedDraftKeyRef.current = draftStorageKey
+		} catch {
+			loadedDraftKeyRef.current = draftStorageKey
+			setDraft('')
+		}
+	}, [draftStorageKey])
+
+	useEffect(() => {
+		if (!draftStorageKey || loadedDraftKeyRef.current !== draftStorageKey)
+			return
+		try {
+			if (draft.trim()) {
+				window.localStorage.setItem(draftStorageKey, draft)
+			} else {
+				window.localStorage.removeItem(draftStorageKey)
+			}
+		} catch {
+			// Draft persistence is optional when browser storage is unavailable.
+		}
+	}, [draft, draftStorageKey])
+
+	useEffect(() => {
+		if (!realtimeSocket) return
+		const handleTyping = (payload: unknown) => {
+			if (
+				typeof payload === 'object' &&
+				payload !== null &&
+				'conversationId' in payload &&
+				payload.conversationId === conversationId &&
+				'isTyping' in payload &&
+				typeof payload.isTyping === 'boolean'
+			) {
+				setIsOtherParticipantTyping(payload.isTyping)
+			}
+		}
+		realtimeSocket.on('messages:typing', handleTyping)
+		return () => {
+			realtimeSocket.off('messages:typing', handleTyping)
+		}
+	}, [conversationId, realtimeSocket])
+
+	useEffect(() => {
+		if (!realtimeSocket || !conversationQuery.data) return
+		const isTyping = Boolean(draft.trim())
+		realtimeSocket.emit('messages:typing', { conversationId, isTyping })
+		if (!isTyping) return
+		const timer = window.setTimeout(() => {
+			realtimeSocket.emit('messages:typing', {
+				conversationId,
+				isTyping: false,
+			})
+		}, 3000)
+		return () => window.clearTimeout(timer)
+	}, [conversationId, draft, realtimeSocket, conversationQuery.data])
 
 	const messages = useMemo(
 		() =>
@@ -227,11 +345,17 @@ export function ConversationChatPage({
 		const request =
 			retryRequest?.body === body
 				? retryRequest
-				: { body, clientMessageId: crypto.randomUUID() }
+				: {
+						body,
+						clientMessageId: crypto.randomUUID(),
+						...(replyTo ? { replyToId: replyTo.id } : {}),
+					}
 		setRetryRequest(request)
 		try {
-			await sendMessage.mutateAsync(request)
+			await sendMessage.mutateAsync({ input: request, files: attachments })
 			setDraft('')
+			setReplyTo(null)
+			setAttachments([])
 			setRetryRequest(null)
 		} catch (error) {
 			toast.error(normalizeApiError(error).message)
@@ -336,13 +460,38 @@ export function ConversationChatPage({
 				<CardContent className='relative flex min-h-0 flex-1 flex-col gap-0 p-0'>
 					{detail ? (
 						<div className='absolute left-3 right-3 top-3 z-10 flex min-w-0 items-center justify-between gap-3 rounded-lg border bg-background/95 px-3 py-2 shadow-md backdrop-blur'>
-							<p className='truncate text-sm font-medium'>
-								{detail.vacancyTitle}
-							</p>
-							<Badge variant='outline' className='shrink-0'>
-								{vacancyStatusLabels[detail.vacancyStatus]}
-							</Badge>
+							<div className='min-w-0'>
+								<p className='truncate text-sm font-medium'>
+									{detail.vacancyTitle}
+								</p>
+								<Badge variant='outline' className='mt-1'>
+									{vacancyStatusLabels[detail.vacancyStatus]}
+								</Badge>
+							</div>
+							<div className='flex shrink-0 items-center gap-1'>
+								<Link
+									href={`/vacancies/${detail.vacancyId}`}
+									className={buttonVariants({ variant: 'outline', size: 'sm' })}
+									target='_blank'
+									rel='noreferrer'
+								>
+									<BriefcaseBusiness aria-hidden='true' />
+									<span className='hidden sm:inline'>Вакансия</span>
+									<ExternalLink aria-hidden='true' className='size-3' />
+								</Link>
+								<Link
+									href={applicationHref}
+									className={buttonVariants({ variant: 'outline', size: 'sm' })}
+								>
+									<span>Отклик</span>
+								</Link>
+							</div>
 						</div>
+					) : null}
+					{isOtherParticipantTyping ? (
+						<p className='mt-16 px-4 text-xs text-muted-foreground'>
+							Печатает…
+						</p>
 					) : null}
 					{messagesQuery.isError ? (
 						<div className='m-4 mt-16 rounded-md border p-5 text-center'>
@@ -414,6 +563,7 @@ export function ConversationChatPage({
 														className={`flex ${ownMessage ? 'justify-end' : 'justify-start'}`}
 													>
 														<article
+															id={`message-${message.id}`}
 															className={`relative min-w-20 max-w-[85%] rounded-2xl px-4 pb-7 pt-3 sm:max-w-[70%] ${
 																ownMessage
 																	? 'rounded-br-md bg-primary text-primary-foreground'
@@ -428,6 +578,97 @@ export function ConversationChatPage({
 															<p className='whitespace-pre-wrap wrap-break-word text-sm'>
 																{message.body}
 															</p>
+															{message.replyTo ? (
+																<button
+																	type='button'
+																	className='mb-2 block w-full rounded border border-current/20 px-2 py-1 text-left text-xs opacity-75'
+																	onClick={() =>
+																		document
+																			.getElementById(
+																				`message-${message.replyTo?.id}`,
+																			)
+																			?.scrollIntoView({
+																				behavior: 'smooth',
+																				block: 'center',
+																			})
+																	}
+																>
+																	<span className='font-medium'>
+																		{getSenderName(message.replyTo) ||
+																			'Сообщение'}
+																	</span>
+																	<span className='mt-0.5 block truncate'>
+																		{message.replyTo.body}
+																	</span>
+																</button>
+															) : null}
+															{message.attachments?.length ? (
+																<div className='mt-2 space-y-2'>
+																	{message.attachments.map(attachment =>
+																		attachment.mimeType.startsWith('image/') ||
+																		/\.(png|jpe?g|webp)$/i.test(
+																			attachment.originalName,
+																		) ? (
+																			<div
+																				key={attachment.id}
+																				className='relative w-80 max-w-full'
+																			>
+																				<Image
+																					src={attachment.fileUrl}
+																					alt={attachment.originalName}
+																					width={400}
+																					height={300}
+																					className='block h-auto w-full rounded-lg'
+																					loading='eager'
+																					unoptimized
+																				/>
+																				<a
+																					href={attachment.downloadUrl}
+																					download={attachment.originalName}
+																					aria-label={`Скачать ${attachment.originalName}`}
+																					title={`Скачать ${attachment.originalName}`}
+																					className='absolute bottom-2 right-2 inline-flex size-6 items-center justify-center rounded-full bg-background/90 text-[0px] shadow-md transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+																				>
+																					<Download
+																						className='size-5'
+																						aria-hidden='true'
+																					/>
+																				</a>
+																			</div>
+																		) : (
+																			<a
+																				key={attachment.id}
+																				href={attachment.downloadUrl}
+																				download={attachment.originalName}
+																				className='flex items-center gap-2 rounded-lg border border-current/20 px-3 py-2 text-left underline-offset-2 hover:bg-black/5 hover:underline'
+																			>
+																				<FileText
+																					className='size-5 shrink-0'
+																					aria-hidden='true'
+																				/>
+																				<div className='min-w-0'>
+																					<div className='block truncate text-xs font-medium'>
+																						{attachment.originalName}
+																					</div>
+																					<span className='block text-[10px] opacity-70'>
+																						{formatFileSize(
+																							attachment.sizeBytes,
+																						)}
+																					</span>
+																				</div>
+																			</a>
+																		),
+																	)}
+																</div>
+															) : null}
+															<button
+																type='button'
+																className='absolute right-2 top-2 rounded p-1 opacity-0 transition-opacity hover:bg-black/10 focus-visible:opacity-100 group-hover:opacity-100'
+																aria-label='Ответить на сообщение'
+																onClick={() => setReplyTo(message)}
+															>
+																<Reply className='size-3.5' />
+															</button>
 															<div className='absolute bottom-2 right-4 flex items-center gap-1 text-[10px] opacity-70'>
 																<time dateTime={message.createdAt}>
 																	{formatMessageDate(message.createdAt)}
@@ -455,13 +696,161 @@ export function ConversationChatPage({
 						</ScrollArea.Root>
 					)}
 					<form
-						className='shrink-0 border-t p-3 sm:p-4'
+						className={cn(
+							'relative shrink-0 border-t sm:p-4',
+							showTemplates ? 'p-1!' : 'p-3',
+						)}
 						onSubmit={event => {
 							event.preventDefault()
 							void handleSend()
 						}}
 					>
-						<div className='flex items-end gap-2'>
+						{showTemplates && templatesOpen ? (
+							<div className='absolute bottom-full left-3 right-3 z-20 mb-2 rounded-lg border bg-background p-2 shadow-lg sm:max-w-sm'>
+								<div className='max-h-48 overflow-y-auto'>
+									{[
+										...defaultMessageTemplates,
+										...(templatesQuery.data ?? []),
+									].map(template => (
+										<button
+											key={template.id}
+											type='button'
+											className='block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-muted'
+											onClick={() => {
+												setDraft(
+													template.body.replaceAll(
+														'{{vacancyTitle}}',
+														detail?.vacancyTitle ?? '',
+													),
+												)
+												setTemplatesOpen(false)
+												draftTextareaRef.current?.focus()
+											}}
+										>
+											{template.title}
+										</button>
+									))}
+								</div>
+								<Button
+									type='button'
+									variant='outline'
+									size='sm'
+									className='mt-2 w-full'
+									disabled={!draft.trim()}
+									onClick={async () => {
+										const title = window.prompt('Название шаблона')
+										if (!title?.trim() || !currentUserId) return
+										try {
+											await createMessageTemplate({
+												title: title.trim(),
+												body: draft,
+											})
+											void templatesQuery.refetch()
+											setTemplatesOpen(false)
+										} catch {
+											toast.error('Не удалось сохранить шаблон')
+										}
+									}}
+								>
+									Сохранить новый шаблон
+								</Button>
+							</div>
+						) : null}
+						{attachments.length > 0 ? (
+							<div className='mb-2 flex flex-wrap gap-2 text-xs'>
+								{attachments.map(file => (
+									<span
+										key={`${file.name}-${file.size}`}
+										className='flex max-w-full items-center gap-1 rounded border px-2 py-1'
+									>
+										<span className='max-w-48 truncate'>{file.name}</span>
+										<span className='text-muted-foreground'>
+											{formatFileSize(file.size)}
+										</span>
+										<button
+											type='button'
+											className='ml-1 rounded p-0.5 hover:bg-muted'
+											aria-label={`Удалить файл ${file.name}`}
+											onClick={() =>
+												setAttachments(current =>
+													current.filter(item => item !== file),
+												)
+											}
+										>
+											×
+										</button>
+									</span>
+								))}
+							</div>
+						) : null}
+						{replyTo ? (
+							<div className='mb-2 flex items-center justify-between rounded-md border bg-muted/50 px-3 py-2 text-xs'>
+								<span className='min-w-0 truncate'>
+									Ответ на: {getSenderName(replyTo) || 'сообщение'} —{' '}
+									{replyTo.body}
+								</span>
+								<Button
+									type='button'
+									variant='ghost'
+									size='icon-sm'
+									onClick={() => setReplyTo(null)}
+									aria-label='Отменить ответ'
+								>
+									×
+								</Button>
+							</div>
+						) : null}
+						<div className='flex items-center gap-2'>
+							<input
+								ref={attachmentInputRef}
+								type='file'
+								multiple
+								accept='.pdf,.docx,image/jpeg,image/png,image/webp'
+								className='hidden'
+								onChange={event => {
+									const selected = Array.from(event.target.files ?? [])
+									setAttachments(current => {
+										const merged = [...current, ...selected]
+										return merged
+											.filter(
+												(file, index, files) =>
+													files.findIndex(
+														item =>
+															item.name === file.name &&
+															item.size === file.size &&
+															item.lastModified === file.lastModified,
+													) === index,
+											)
+											.slice(0, 5)
+									})
+									event.currentTarget.value = ''
+								}}
+							/>
+							<div className='flex flex-col gap-0.5'>
+								<Button
+									type='button'
+									variant='ghost'
+									size='icon'
+									aria-label='Прикрепить файл'
+									onClick={() => attachmentInputRef.current?.click()}
+									disabled={sendMessage.isPending || !detail}
+								>
+									<Paperclip aria-hidden='true' />
+								</Button>
+								{showTemplates ? (
+									<Button
+										type='button'
+										variant='ghost'
+										size='icon'
+										aria-label='Шаблоны сообщений'
+										title='Шаблоны сообщений'
+										aria-expanded={templatesOpen}
+										onClick={() => setTemplatesOpen(value => !value)}
+									>
+										<FileText aria-hidden='true' />
+									</Button>
+								) : null}
+							</div>
 							<label className='sr-only' htmlFor='message-draft'>
 								Текст сообщения
 							</label>
@@ -492,6 +881,7 @@ export function ConversationChatPage({
 								disabled={!draft.trim() || sendMessage.isPending || !detail}
 							>
 								<Send aria-hidden='true' />
+								{showTemplates && <div>Отправить</div>}
 							</Button>
 						</div>
 					</form>

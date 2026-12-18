@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 export function createStorageKey(
-  namespace: 'resume' | 'document' | 'candidate-document',
+  namespace: 'resume' | 'document' | 'candidate-document' | 'message',
   ownerId: string,
   extension: string,
 ) {

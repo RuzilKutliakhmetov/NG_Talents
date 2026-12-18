@@ -115,7 +115,10 @@ export class ResumeController {
   })
   @ApiResponse({ status: 201 })
   @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: RESUME_MAX_SIZE_BYTES } }),
+    FileInterceptor('file', {
+      defParamCharset: 'utf8',
+      limits: { fileSize: RESUME_MAX_SIZE_BYTES },
+    }),
   )
   create(
     @CurrentUser() user: { sub: string },

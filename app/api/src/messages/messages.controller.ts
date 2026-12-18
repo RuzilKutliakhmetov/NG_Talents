@@ -5,8 +5,12 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Delete,
   Query,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -25,6 +29,7 @@ import {
   ConversationPageResponseDto,
 } from './dto/conversation-response.dto.js';
 import { MessageHistoryQueryDto } from './dto/message-history-query.dto.js';
+import { MessageTemplateDto } from './dto/message-template.dto.js';
 import {
   MessagePageResponseDto,
   MessageResponseDto,
@@ -42,6 +47,27 @@ import { MessagesService } from './messages.service.js';
 @Roles(UserRole.CANDIDATE, UserRole.EMPLOYER)
 export class MessagesController {
   constructor(private readonly service: MessagesService) {}
+
+  @Get('templates')
+  listTemplates(@CurrentUser() user: { sub: string; role: UserRole }) {
+    return this.service.listTemplates(user.sub, user.role);
+  }
+
+  @Post('templates')
+  createTemplate(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Body() dto: MessageTemplateDto,
+  ) {
+    return this.service.createTemplate(user.sub, user.role, dto);
+  }
+
+  @Delete('templates/:id')
+  deleteTemplate(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.service.deleteTemplate(user.sub, user.role, id);
+  }
 
   @Get('unread-count')
   @ApiOkResponse({ schema: { example: { count: 2 } } })
@@ -84,6 +110,12 @@ export class MessagesController {
   }
 
   @Post('conversations/:id/messages')
+  @UseInterceptors(
+    FilesInterceptor('files', 5, {
+      defParamCharset: 'utf8',
+      limits: { fileSize: 20 * 1024 * 1024 },
+    }),
+  )
   @ApiCreatedResponse({ type: MessageResponseDto })
   @ApiNotFoundResponse({
     description: 'Conversation does not exist or is inaccessible.',
@@ -92,8 +124,10 @@ export class MessagesController {
     @CurrentUser() user: { sub: string; role: UserRole },
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SendMessageDto,
+    @UploadedFiles()
+    files: Array<{ buffer?: Buffer; originalname?: string; mimetype?: string }>,
   ) {
-    return this.service.sendMessage(user.sub, user.role, id, dto);
+    return this.service.sendMessage(user.sub, user.role, id, dto, files);
   }
 
   @Post('conversations/:id/read')

@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 export class SendMessageDto {
   @ApiProperty({ maxLength: 5000 })
@@ -13,4 +13,14 @@ export class SendMessageDto {
   })
   @IsUUID()
   clientMessageId!: string;
+
+  @ApiProperty({ required: false, nullable: true })
+  @IsOptional()
+  @IsUUID()
+  replyToId?: string;
+
+  @ApiProperty({ required: false, type: [String] })
+  @IsOptional()
+  @IsUUID('4', { each: true })
+  attachmentIds?: string[];
 }

@@ -15,6 +15,26 @@ export class MessageSenderResponseDto {
   role!: UserRole;
 }
 
+export class MessageAttachmentResponseDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  originalName!: string;
+
+  @ApiProperty()
+  mimeType!: string;
+
+  @ApiProperty()
+  sizeBytes!: number;
+
+  @ApiProperty()
+  fileUrl!: string;
+
+  @ApiProperty()
+  downloadUrl!: string;
+}
+
 export class MessageResponseDto {
   @ApiProperty()
   id!: string;
@@ -36,6 +56,27 @@ export class MessageResponseDto {
 
   @ApiProperty()
   createdAt!: Date;
+
+  @ApiPropertyOptional({ type: () => MessageReplyResponseDto, nullable: true })
+  replyTo!: {
+    id: string;
+    body: string;
+    sender: MessageSenderResponseDto;
+  } | null;
+
+  @ApiProperty({ type: [MessageAttachmentResponseDto] })
+  attachments!: MessageAttachmentResponseDto[];
+}
+
+export class MessageReplyResponseDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  body!: string;
+
+  @ApiProperty({ type: MessageSenderResponseDto })
+  sender!: MessageSenderResponseDto;
 }
 
 export class MessagePaginationDto {

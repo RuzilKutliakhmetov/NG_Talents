@@ -117,6 +117,13 @@ enum NotificationType {
   VACANCY_REJECTED
   EMPLOYER_VERIFIED
   SYSTEM
+  VACANCY_SUBSCRIPTION
+}
+
+enum SubscriptionFrequency {
+  IMMEDIATE
+  DAILY
+  WEEKLY
 }
 
 enum NotificationChannel {
@@ -237,6 +244,8 @@ model User {
   documents CandidateDocument[]
 
   favorites FavoriteVacancy[]
+  vacancyViews VacancyView[]
+  hiddenVacancies HiddenVacancy[]
 
   vacanciesCreated Vacancy[] @relation("VacancyCreatedBy")
 
@@ -635,6 +644,9 @@ model Vacancy {
   applications Application[]
 
   favorites FavoriteVacancy[]
+  vacancyViews VacancyView[]
+  subscriptionDeliveries SubscriptionDelivery[]
+  hiddenBy HiddenVacancy[]
 
   @@index([employerId])
   @@index([status])
@@ -853,6 +865,7 @@ model MessageAttachment {
 
 model Resume {
   id String @id @default(uuid())
+  views ResumeView[]
 
   userId String
 
@@ -1096,6 +1109,46 @@ model FavoriteVacancy {
   @@map("favorite_vacancies")
 }
 
+model ResumeView {
+  id String @id @default(uuid())
+  resumeId String
+  employerId String
+  viewerId String
+  viewedAt DateTime @default(now())
+  day String
+  source String @default("APPLICATION")
+  resume Resume @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  @@unique([resumeId, employerId, viewerId, day])
+  @@index([resumeId, viewedAt])
+  @@map("resume_views")
+}
+
+model HiddenVacancy {
+  userId String
+  vacancyId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vacancy Vacancy @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  @@id([userId, vacancyId])
+  @@index([vacancyId])
+  @@map("hidden_vacancies")
+}
+
+model VacancyView {
+  id String @id @default(uuid())
+  userId String
+  vacancyId String
+  firstViewedAt DateTime @default(now())
+  lastViewedAt DateTime @updatedAt
+  viewsCount Int @default(1)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vacancy Vacancy @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, vacancyId])
+  @@index([userId, lastViewedAt])
+  @@map("vacancy_views")
+}
+
 // ============================================================
 // NOTIFICATIONS
 // ============================================================
@@ -1208,6 +1261,7 @@ model Subscription {
   filters Json
 
   enabled Boolean @default(true)
+  frequency SubscriptionFrequency @default(IMMEDIATE)
 
   lastSentAt DateTime?
 
@@ -1215,10 +1269,23 @@ model Subscription {
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries SubscriptionDelivery[]
 
   @@index([userId])
   @@index([enabled])
   @@map("subscriptions")
+}
+
+model SubscriptionDelivery {
+  id String @id @default(uuid())
+  subscriptionId String
+  vacancyId String
+  sentAt DateTime @default(now())
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  vacancy Vacancy @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  @@unique([subscriptionId, vacancyId])
+  @@index([subscriptionId, sentAt])
+  @@map("subscription_deliveries")
 }
 
 // ============================================================

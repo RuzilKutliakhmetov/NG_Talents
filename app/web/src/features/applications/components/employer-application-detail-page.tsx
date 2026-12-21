@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { apiClient } from "@/lib/api/client";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
@@ -59,6 +60,10 @@ export function EmployerApplicationDetailPage({
   const [nextStatus, setNextStatus] = useState<EmployerStatus | "">("");
   const [comment, setComment] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  useEffect(()=>{
+    if(!resumeQuery.data || !employerId || document.visibilityState!=="visible")return;
+    void apiClient.post("/employer/"+encodeURIComponent(employerId)+"/applications/"+encodeURIComponent(applicationId)+"/resume/view").catch(()=>undefined);
+  },[resumeQuery.data,employerId,applicationId]);
 
   if (!employerId) {
     return (

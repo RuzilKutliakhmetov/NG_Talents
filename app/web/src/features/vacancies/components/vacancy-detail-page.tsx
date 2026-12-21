@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { isAxiosError } from "axios";
 import { ArrowLeft } from "lucide-react";
 
@@ -8,6 +9,8 @@ import { buttonVariants, Button } from "@/components/ui/button";
 import { VacancyDetails } from "@/features/vacancies/components/vacancy-details";
 import { VacancyListSkeleton } from "@/features/vacancies/components/vacancy-list-skeleton";
 import { usePublicVacancy } from "@/features/vacancies/hooks";
+import { useRecordVacancyView } from "@/features/candidate/hooks";
+import { authStore } from "@/features/auth/store";
 import type { VacancySearchParams } from "@/features/vacancies/types";
 
 import {
@@ -29,6 +32,11 @@ export function VacancyDetailPage({
 }: VacancyDetailPageProps) {
   const isValidId = uuidPattern.test(id);
   const query = usePublicVacancy(id, isValidId);
+  const recordView = useRecordVacancyView();
+  const role = authStore((state) => state.user?.role);
+  useEffect(() => {
+    if (isValidId && role === "CANDIDATE") recordView.mutate(id);
+  }, [id, isValidId, role]);
   const backQuery = serializeVacancySearchParams(
     parseVacancySearchParams(searchParams),
   );

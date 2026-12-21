@@ -19,6 +19,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { StreamableFile } from '@nestjs/common';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { UserRole } from '../generated/prisma/client.js';
@@ -145,6 +146,19 @@ export class ResumeController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.service.download(user.sub, id);
+  }
+
+  @Get(':id/pdf')
+  @ApiOperation({ summary: 'Export structured resume as PDF' })
+  async pdf(
+    @CurrentUser() user: { sub: string },
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const buffer = await this.service.exportPdf(user.sub, id);
+    return new StreamableFile(buffer, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="resume-${id}.pdf"`,
+    });
   }
 
   @Patch(':id')

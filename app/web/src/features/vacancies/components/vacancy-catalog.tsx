@@ -13,9 +13,7 @@ import {
   VacancyErrorState,
 } from "@/features/vacancies/components/vacancy-states";
 import { VacancyPagination } from "@/features/vacancies/components/vacancy-pagination";
-import {
-  getApiErrorStatus,
-} from "@/lib/api/api-error";
+import { getApiErrorStatus } from "@/lib/api/api-error";
 
 import {
   getSearchParamsSignature,
@@ -25,6 +23,9 @@ import {
 } from "../lib";
 import { usePublicVacancies } from "../hooks";
 import type { VacancyListParams, VacancySearchParams } from "../types";
+import { SavedSearches } from "@/features/candidate/components/saved-searches";
+import { Recommendations } from "@/features/candidate/components/recommendations";
+import { authStore } from "@/features/auth/store";
 
 interface VacancyCatalogProps {
   searchParams: VacancySearchParams;
@@ -37,11 +38,43 @@ function createVacanciesUrl(params: VacancyListParams) {
 
 export function VacancyCatalog({ searchParams }: VacancyCatalogProps) {
   const signature = getSearchParamsSignature(searchParams);
+  const user = authStore((state) => state.user);
+  const recommended = searchParams.tab === "recommendations";
+  if (user?.role === "CANDIDATE")
+    return (
+      <>
+        <nav className="mx-auto flex w-full max-w-6xl gap-2 px-4 pt-6 sm:px-6">
+          <Link
+            href="/vacancies"
+            className={buttonVariants({
+              variant: recommended ? "ghost" : "default",
+            })}
+          >
+            Все вакансии
+          </Link>
+          <Link
+            href="/vacancies?tab=recommendations"
+            className={buttonVariants({
+              variant: recommended ? "default" : "ghost",
+            })}
+          >
+            Рекомендации
+          </Link>
+        </nav>
+        {recommended ? (
+          <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
+            <Recommendations key={user.id} userId={user.id} />
+          </main>
+        ) : (
+          <VacancyCatalogState
+            key={signature}
+            initialSearchParams={searchParams}
+          />
+        )}
+      </>
+    );
   return (
-    <VacancyCatalogState
-      key={signature}
-      initialSearchParams={searchParams}
-    />
+    <VacancyCatalogState key={signature} initialSearchParams={searchParams} />
   );
 }
 
@@ -94,10 +127,9 @@ function VacancyCatalogState({
     if (!data) return;
     const lastPage = Math.max(data.meta.totalPages, 1);
     if (filters.page > lastPage) {
-      router.replace(
-        createVacanciesUrl({ ...filters, page: lastPage }),
-        { scroll: false },
-      );
+      router.replace(createVacanciesUrl({ ...filters, page: lastPage }), {
+        scroll: false,
+      });
     }
   }, [data, filters, router]);
 
@@ -107,13 +139,13 @@ function VacancyCatalogState({
   const invalidSalary = hasInvalidSalaryRange(initialSearchParams);
   const hasActiveFilters = Boolean(
     filters.title ||
-      filters.employmentType ||
-      filters.locationRegion ||
-      filters.locationCity ||
-      filters.workFormat ||
-      filters.salaryMin !== undefined ||
-      filters.salaryMax !== undefined ||
-      filters.certification,
+    filters.employmentType ||
+    filters.locationRegion ||
+    filters.locationCity ||
+    filters.workFormat ||
+    filters.salaryMin !== undefined ||
+    filters.salaryMax !== undefined ||
+    filters.certification,
   );
 
   return (
@@ -134,10 +166,7 @@ function VacancyCatalogState({
             найти подходящую работу.
           </p>
         </div>
-        <Link
-          href="/"
-          className={buttonVariants({ variant: "outline" })}
-        >
+        <Link href="/" className={buttonVariants({ variant: "outline" })}>
           На главную
         </Link>
       </header>
@@ -148,6 +177,10 @@ function VacancyCatalogState({
         onReset={resetFilters}
         invalidSalaryFromUrl={invalidSalary}
       />
+      <SavedSearches
+        filters={filters}
+        onApply={(updates) => updateFilters(updates)}
+      />
 
       <section className="mt-8" aria-live="polite">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -156,7 +189,8 @@ function VacancyCatalogState({
               ? `${data.meta.total} ${
                   new Intl.PluralRules("ru").select(data.meta.total) === "one"
                     ? "вакансия"
-                    : new Intl.PluralRules("ru").select(data.meta.total) === "few"
+                    : new Intl.PluralRules("ru").select(data.meta.total) ===
+                        "few"
                       ? "вакансии"
                       : "вакансий"
                 }`
@@ -184,10 +218,7 @@ function VacancyCatalogState({
           <>
             <VacancyList vacancies={data.items} searchContext={filters} />
             <div className="mt-6">
-              <VacancyPagination
-                meta={data.meta}
-                onPageChange={changePage}
-              />
+              <VacancyPagination meta={data.meta} onPageChange={changePage} />
             </div>
           </>
         )}

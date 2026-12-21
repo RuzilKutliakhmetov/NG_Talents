@@ -1,105 +1,28 @@
-import { apiClient } from "@/lib/api/client";
+import { apiClient } from '@/lib/api/client'
+import type { CandidateProfile, CandidateProfileCreateInput, CandidateProfileUpdateInput, StructuredResume, StructuredResumeInput } from './types'
 
-import type {
-  CandidateProfile,
-  CandidateProfileUpdateInput,
-  CandidateProfileCreateInput,
-  StructuredResume,
-  StructuredResumeInput,
-} from "./types";
-
-export async function getCandidateProfile(): Promise<CandidateProfile> {
-  const { data } = await apiClient.get<CandidateProfile>("/candidate/profile");
-  return data;
-}
-
-export async function createCandidateProfile(
-  input: CandidateProfileCreateInput,
-): Promise<CandidateProfile> {
-  const { data } = await apiClient.post<CandidateProfile>(
-    "/candidate/profile",
-    input,
-  );
-  return data;
-}
-
-export async function updateCandidateProfile(
-  input: CandidateProfileUpdateInput,
-): Promise<CandidateProfile> {
-  const { data } = await apiClient.patch<CandidateProfile>(
-    "/candidate/profile",
-    input,
-  );
-  return data;
-}
-
-export async function getStructuredResumes(): Promise<StructuredResume[]> {
-  const { data } =
-    await apiClient.get<StructuredResume[]>("/candidate/resumes");
-  return data;
-}
-
-export async function getStructuredResume(
-  id: string,
-): Promise<StructuredResume> {
-  const { data } = await apiClient.get<StructuredResume>(
-    `/candidate/resumes/${encodeURIComponent(id)}`,
-  );
-  return data;
-}
-
-export async function createStructuredResume(
-  input: StructuredResumeInput,
-): Promise<StructuredResume> {
-  const { data } = await apiClient.post<StructuredResume>(
-    "/candidate/resumes/structured",
-    input,
-  );
-  return data;
-}
-
-export async function updateStructuredResume(
-  id: string,
-  input: StructuredResumeInput,
-): Promise<StructuredResume> {
-  const { data } = await apiClient.patch<StructuredResume>(
-    `/candidate/resumes/${encodeURIComponent(id)}/structured`,
-    input,
-  );
-  return data;
-}
-
-export async function publishResume(id: string): Promise<StructuredResume> {
-  const { data } = await apiClient.post<StructuredResume>(
-    `/candidate/resumes/${encodeURIComponent(id)}/publish`,
-  );
-  return data;
-}
-
-export async function unpublishResume(id: string): Promise<StructuredResume> {
-  const { data } = await apiClient.post<StructuredResume>(
-    `/candidate/resumes/${encodeURIComponent(id)}/unpublish`,
-  );
-  return data;
-}
-
-export async function archiveResume(id: string): Promise<StructuredResume> {
-  const { data } = await apiClient.post<StructuredResume>(
-    `/candidate/resumes/${encodeURIComponent(id)}/archive`,
-  );
-  return data;
-}
-
-export async function copyResume(id: string): Promise<StructuredResume> {
-  const { data } = await apiClient.post<StructuredResume>(
-    `/candidate/resumes/${encodeURIComponent(id)}/copy`,
-  );
-  return data;
-}
-
-export async function deleteResume(id: string): Promise<{ success: true }> {
-  const { data } = await apiClient.delete<{ success: true }>(
-    `/candidate/resumes/${encodeURIComponent(id)}`,
-  );
-  return data;
-}
+export const getCandidateProfile = async (): Promise<CandidateProfile> => (await apiClient.get('/candidate/profile')).data
+export const createCandidateProfile = async (input: CandidateProfileCreateInput): Promise<CandidateProfile> => (await apiClient.post('/candidate/profile', input)).data
+export const updateCandidateProfile = async (input: CandidateProfileUpdateInput): Promise<CandidateProfile> => (await apiClient.patch('/candidate/profile', input)).data
+export const getStructuredResumes = async (): Promise<StructuredResume[]> => (await apiClient.get('/candidate/resumes')).data
+export const getStructuredResume = async (id: string): Promise<StructuredResume> => (await apiClient.get(`/candidate/resumes/${encodeURIComponent(id)}`)).data
+export const createStructuredResume = async (input: StructuredResumeInput): Promise<StructuredResume> => (await apiClient.post('/candidate/resumes/structured', input)).data
+export const updateStructuredResume = async (id: string, input: StructuredResumeInput): Promise<StructuredResume> => (await apiClient.patch(`/candidate/resumes/${encodeURIComponent(id)}/structured`, input)).data
+export const publishResume = async (id: string): Promise<StructuredResume> => (await apiClient.post(`/candidate/resumes/${encodeURIComponent(id)}/publish`)).data
+export const unpublishResume = async (id: string): Promise<StructuredResume> => (await apiClient.post(`/candidate/resumes/${encodeURIComponent(id)}/unpublish`)).data
+export const archiveResume = async (id: string): Promise<StructuredResume> => (await apiClient.post(`/candidate/resumes/${encodeURIComponent(id)}/archive`)).data
+export const copyResume = async (id: string): Promise<StructuredResume> => (await apiClient.post(`/candidate/resumes/${encodeURIComponent(id)}/copy`)).data
+export const deleteResume = async (id: string): Promise<{ success: true }> => (await apiClient.delete(`/candidate/resumes/${encodeURIComponent(id)}`)).data
+export const downloadResumePdf = async (id: string): Promise<Blob> => (await apiClient.get(`/candidate/resumes/${encodeURIComponent(id)}/pdf`, { responseType: 'blob' })).data
+export const getFavoriteVacancies = async () => (await apiClient.get('/candidate/favorites')).data
+export const addFavoriteVacancy = async (id: string) => (await apiClient.post(`/candidate/favorites/${id}`)).data
+export const removeFavoriteVacancy = async (id: string) => (await apiClient.delete(`/candidate/favorites/${id}`)).data
+export const getVacancyHistory = async () => (await apiClient.get('/candidate/history')).data
+export const recordVacancyView = async (id: string) => (await apiClient.post(`/candidate/history/${id}`)).data
+export const removeVacancyHistory = async (id: string) => (await apiClient.delete(`/candidate/history/${id}`)).data
+export const clearVacancyHistory = async () => (await apiClient.delete('/candidate/history')).data
+export const getSavedSearches = async () => (await apiClient.get('/candidate/saved-searches')).data
+export const createSavedSearch = async (input: { name?: string; filters: Record<string, unknown>; enabled?: boolean; frequency?: 'IMMEDIATE' | 'DAILY' | 'WEEKLY' }) => (await apiClient.post('/candidate/saved-searches', input)).data
+export const updateSavedSearch = async ({ id, ...input }: { id: string; name?: string; filters: Record<string, unknown>; enabled?: boolean; frequency?: 'IMMEDIATE' | 'DAILY' | 'WEEKLY' }) => (await apiClient.patch(`/candidate/saved-searches/${id}`, input)).data
+export const deleteSavedSearch = async (id: string) => (await apiClient.delete(`/candidate/saved-searches/${id}`)).data
+export const getProfileCompleteness = async (resumeId?: string) => (await apiClient.get('/candidate/profile/completeness', { params: resumeId ? { resumeId } : undefined })).data

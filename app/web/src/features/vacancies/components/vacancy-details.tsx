@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { VacancyApplicationAction } from "@/features/applications/components/vacancy-application-action";
+import { FavoriteVacancyToggle } from "@/features/candidate/components/favorite-vacancy-toggle";
 import type { PublicVacancy } from "@/features/vacancies/types";
 import {
   formatPublishedDate,
@@ -84,9 +85,10 @@ export function VacancyDetails({ vacancy, backHref }: VacancyDetailsProps) {
               </Badge>
             ) : null}
           </div>
-          <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">
-            {vacancy.title}
-          </h1>
+          <div className="mt-4 flex items-start justify-between gap-3">
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{vacancy.title}</h1>
+            <FavoriteVacancyToggle vacancyId={vacancy.id} />
+          </div>
           {employerName ? (
             <p className="mt-2 text-base text-muted-foreground">{employerName}</p>
           ) : null}
@@ -214,7 +216,7 @@ export function VacancyDetails({ vacancy, backHref }: VacancyDetailsProps) {
           ) : null}
         </div>
       </Card>
-      <VacancyApplicationAction vacancyId={vacancy.id} />
+      <div id="apply"><VacancyApplicationAction vacancyId={vacancy.id} /></div>
     </main>
   );
 }

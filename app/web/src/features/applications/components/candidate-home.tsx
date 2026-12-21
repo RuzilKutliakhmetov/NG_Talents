@@ -20,6 +20,7 @@ export function CandidateHome() {
         Ищите предложения и отслеживайте отклики на вакансии.
       </p>
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
+        <Link href="/vacancies?tab=recommendations" className={buttonVariants({className:"sm:col-span-2"})}>Рекомендации по резюме</Link>
         <Card className="p-6">
           <h2 className="text-lg font-semibold">Мои отклики</h2>
           <p className="mt-2 text-sm text-muted-foreground">

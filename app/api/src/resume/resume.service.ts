@@ -28,6 +28,8 @@ import {
   type ResumeWithSections,
 } from './resume-sections.js';
 import { profileInclude } from '../candidate/profile-sections.js';
+import PDFDocument from 'pdfkit';
+import { existsSync } from 'node:fs';
 
 const safeResumeSelect = {
   id: true,
@@ -143,6 +145,37 @@ export class ResumeService {
       mimeType: resume.mimeType,
       sizeBytes: resume.sizeBytes,
     };
+  }
+
+  async exportPdf(userId: string, resumeId: string) {
+    const resume = await this.findOwnedWithRelations(userId, resumeId);
+    const document = new PDFDocument({ size: 'A4', margin: 48, info: { Title: resume.title } });
+    const chunks: Buffer[] = [];
+    const result = new Promise<Buffer>((resolve, reject) => {
+      document.on('data', (chunk: Buffer) => chunks.push(chunk));
+      document.on('end', () => resolve(Buffer.concat(chunks)));
+      document.on('error', reject);
+    });
+    const font = ['C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/Arial.ttf'].find(existsSync);
+    if (font) document.font(font);
+    const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
+    const heading = (value: string) => {
+      document.moveDown(0.6).fontSize(13).font(font ?? 'Helvetica-Bold').text(value).font(font ?? 'Helvetica').fontSize(10);
+    };
+    document.fontSize(20).font(font ?? 'Helvetica-Bold').text(text(resume.desiredPosition || resume.title));
+    document.font(font ?? 'Helvetica').fontSize(10);
+    if (resume.specialization || resume.city || resume.desiredSalaryMin) {
+      document.moveDown(0.3).text([resume.specialization, resume.city, resume.desiredSalaryMin ? `от ${resume.desiredSalaryMin} ${resume.salaryCurrency}` : ''].filter(Boolean).join(' • '));
+    }
+    if (resume.summary) { heading('О себе'); document.text(resume.summary); }
+    if (resume.experiences.length) { heading('Опыт работы'); for (const item of resume.experiences) { document.font(font ?? 'Helvetica-Bold').text(`${item.position} — ${item.companyName}`); document.font(font ?? 'Helvetica').text(`${item.startDate.toLocaleDateString('ru-RU')} — ${item.isCurrent ? 'по настоящее время' : item.endDate?.toLocaleDateString('ru-RU') ?? ''}`); if (item.description) document.text(item.description); if (item.achievements) document.text(item.achievements); document.moveDown(0.3); } }
+    if (resume.educations.length) { heading('Образование'); for (const item of resume.educations) document.text([item.institution, item.specialization, item.degree].filter(Boolean).join(' • ')); }
+    if (resume.skills.length) { heading('Навыки'); document.text(resume.skills.map((item) => item.name).join(', ')); }
+    if (resume.languages.length) { heading('Языки'); document.text(resume.languages.map((item) => `${item.name}${item.level ? ` — ${item.level}` : ''}`).join(', ')); }
+    if (resume.certifications.length) { heading('Сертификаты и курсы'); for (const item of resume.certifications) document.text([item.name, item.issuer].filter(Boolean).join(' • ')); }
+    if (resume.portfolioLinks.length) { heading('Портфолио'); for (const item of resume.portfolioLinks) document.text(`${item.title}: ${item.url}`); }
+    document.end();
+    return result;
   }
 
   async update(userId: string, resumeId: string, dto: UpdateResumeDto) {

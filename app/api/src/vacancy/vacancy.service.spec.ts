@@ -40,6 +40,7 @@ describe('VacancyService', () => {
     next: VacancyStatus,
   ) {
     const tx = {
+      subscription: { findMany: vi.fn().mockResolvedValue([]) },
       vacancy: {
         findUnique: vi
           .fn()

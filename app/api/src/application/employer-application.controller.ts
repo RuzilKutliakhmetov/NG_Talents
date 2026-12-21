@@ -21,12 +21,28 @@ import { UserRole } from '../generated/prisma/client.js';
 import { EmployerApplicationListQueryDto } from './dto/employer-application-list-query.dto.js';
 import { UpdateApplicationStatusDto } from './dto/update-application-status.dto.js';
 import { ApplicationService } from './application.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 @ApiTags('Employer Applications')
 @ApiBearerAuth()
 @Controller('employer/:employerId/applications')
 export class EmployerApplicationController {
-  constructor(private readonly service: ApplicationService) {}
+  constructor(private readonly service: ApplicationService, private readonly db: PrismaService) {}
+
+  @Post(':applicationId/resume/view')
+  @Roles(UserRole.EMPLOYER)
+  async recordResumeView(
+    @CurrentUser() user: {sub:string;role:UserRole},
+    @Param('employerId',ParseUUIDPipe) employerId:string,
+    @Param('applicationId',ParseUUIDPipe) applicationId:string,
+  ){
+    const result=await this.service.getEmployerApplicationResume(user.sub,user.role,employerId,applicationId);
+    if(result.resume){
+      const resume=await this.db.resume.findFirst({where:{id:result.resume.id,userId:{not:user.sub}},select:{id:true}});
+      if(resume)await this.db.resumeView.createMany({data:[{resumeId:resume.id,employerId,viewerId:user.sub,day:new Date().toISOString().slice(0,10)}],skipDuplicates:true});
+    }
+    return {success:true};
+  }
 
   @Get()
   @ApiOperation({

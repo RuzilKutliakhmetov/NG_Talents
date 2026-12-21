@@ -29,8 +29,11 @@ const INITIAL_QUERY: CandidateApplicationQuery = {
   direction: "desc",
 };
 
-export function CandidateApplicationsPage() {
-  const [query, setQuery] = useState(INITIAL_QUERY);
+export function CandidateApplicationsPage({ invitationsOnly = false }: { invitationsOnly?: boolean } = {}) {
+  const [query, setQuery] = useState<CandidateApplicationQuery>({
+    ...INITIAL_QUERY,
+    ...(invitationsOnly ? { status: "OFFER" as const } : {}),
+  });
   const applicationsQuery = useCandidateApplications(query);
 
   return (

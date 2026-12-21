@@ -15,12 +15,78 @@ import { UpdateCandidateEducationDto } from './dto/update-candidate-education.dt
 import { CreateCandidateCertificationDto } from './dto/create-candidate-certification.dto.js';
 import { UpdateCandidateCertificationDto } from './dto/update-candidate-certification.dto.js';
 import { UpdateCandidateProfileSectionsDto } from './dto/update-candidate-profile-sections.dto.js';
+import { CreateSavedSearchDto } from './dto/saved-search.dto.js';
 
 import { profileInclude } from './profile-sections.js';
 
 @Injectable()
 export class CandidateService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async getProfileCompleteness(userId: string, resumeId?: string) {
+    const profile = await this.getProfile(userId);
+    const checks = [
+      { key: 'basic', title: 'Добавьте имя и город', weight: 15, done: Boolean(profile.city && profile.userId) },
+      { key: 'position', title: 'Укажите желаемую должность', weight: 10, done: Boolean(profile.desiredPosition || profile.specialization) },
+      { key: 'experience', title: 'Добавьте опыт работы', weight: 20, done: profile.experiences.length > 0 || profile.experienceYears === 0 },
+      { key: 'education', title: 'Добавьте образование', weight: 15, done: profile.educations.length > 0 || Boolean(profile.education) },
+      { key: 'about', title: 'Расскажите о себе', weight: 10, done: Boolean(profile.about?.trim()) },
+      { key: 'languages', title: 'Добавьте иностранные языки', weight: 10, done: profile.languages.length > 0 },
+      { key: 'certifications', title: 'Добавьте сертификаты и курсы', weight: 10, done: profile.certifications.length > 0 },
+      { key: 'portfolio', title: 'Добавьте портфолио', weight: 10, done: profile.portfolioLinks.length > 0 },
+    ];
+    const percentage = checks.reduce((sum, item) => sum + (item.done ? item.weight : 0), 0);
+    const resume = resumeId ? await this.prisma.resume.findFirst({ where: { id: resumeId, userId }, include: { skills: true } }) : null;
+    return { percentage, completedSections: checks.filter(item => item.done).length, totalSections: checks.length, suggestions: checks.filter(item => !item.done), resume: resume ? { id: resume.id, percentage: Math.round(([resume.title, resume.desiredPosition, resume.summary, resume.skills.length ? 'skills' : null].filter(Boolean).length / 4) * 100) } : null };
+  }
+
+  listSavedSearches(userId: string) { return this.prisma.subscription.findMany({ where: { userId }, orderBy: { updatedAt: 'desc' } }); }
+  createSavedSearch(userId: string, dto: CreateSavedSearchDto) { return this.prisma.subscription.create({ data: { userId, name: dto.name?.trim() || null, filters: dto.filters as Prisma.InputJsonValue, enabled: dto.enabled ?? false, frequency: dto.frequency ?? 'IMMEDIATE' } }); }
+  async updateSavedSearch(userId: string, id: string, dto: CreateSavedSearchDto) {
+    const result = await this.prisma.subscription.updateMany({ where: { id, userId }, data: { name: dto.name?.trim() || null, filters: dto.filters as Prisma.InputJsonValue, enabled: dto.enabled ?? false, frequency: dto.frequency ?? 'IMMEDIATE' } });
+    if (!result.count) throw new NotFoundException({ code: 'SAVED_SEARCH_NOT_FOUND', message: 'Saved search not found' });
+    return this.prisma.subscription.findUniqueOrThrow({ where: { id } });
+  }
+  async deleteSavedSearch(userId: string, id: string) { const result = await this.prisma.subscription.deleteMany({ where: { id, userId } }); if (!result.count) throw new NotFoundException({ code: 'SAVED_SEARCH_NOT_FOUND', message: 'Saved search not found' }); return { removed: true }; }
+
+  async listFavorites(userId: string) {
+    return this.prisma.favoriteVacancy.findMany({
+      where: { userId, vacancy: { status: 'PUBLISHED' } },
+      include: { vacancy: { include: { employer: { select: { id: true, legalName: true, shortName: true } } } } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async addFavorite(userId: string, vacancyId: string) {
+    const vacancy = await this.prisma.vacancy.findFirst({ where: { id: vacancyId, status: 'PUBLISHED' }, select: { id: true } });
+    if (!vacancy) throw new NotFoundException({ code: 'VACANCY_NOT_FOUND', message: 'Vacancy not found' });
+    return this.prisma.favoriteVacancy.upsert({ where: { userId_vacancyId: { userId, vacancyId } }, create: { userId, vacancyId }, update: {} });
+  }
+
+  async removeFavorite(userId: string, vacancyId: string) {
+    await this.prisma.favoriteVacancy.deleteMany({ where: { userId, vacancyId } });
+    return { removed: true };
+  }
+
+  async recordVacancyView(userId: string, vacancyId: string) {
+    const vacancy = await this.prisma.vacancy.findFirst({ where: { id: vacancyId, status: 'PUBLISHED' }, select: { id: true } });
+    if (!vacancy) throw new NotFoundException({ code: 'VACANCY_NOT_FOUND', message: 'Vacancy not found' });
+    return this.prisma.vacancyView.upsert({ where: { userId_vacancyId: { userId, vacancyId } }, create: { userId, vacancyId }, update: { viewsCount: { increment: 1 }, lastViewedAt: new Date() } });
+  }
+
+  async listVacancyHistory(userId: string) {
+    return this.prisma.vacancyView.findMany({ where: { userId }, include: { vacancy: { include: { employer: { select: { id: true, legalName: true, shortName: true } } } } }, orderBy: { lastViewedAt: 'desc' }, take: 100 });
+  }
+
+  async removeVacancyHistory(userId: string, vacancyId: string) {
+    await this.prisma.vacancyView.deleteMany({ where: { userId, vacancyId } });
+    return { removed: true };
+  }
+
+  async clearVacancyHistory(userId: string) {
+    const result = await this.prisma.vacancyView.deleteMany({ where: { userId } });
+    return { removed: result.count };
+  }
 
   async getProfile(userId: string) {
     return this.prisma.candidateProfile.upsert({

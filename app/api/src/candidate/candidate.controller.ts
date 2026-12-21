@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -22,6 +23,7 @@ import { UpdateCandidateEducationDto } from './dto/update-candidate-education.dt
 import { CreateCandidateCertificationDto } from './dto/create-candidate-certification.dto.js';
 import { UpdateCandidateCertificationDto } from './dto/update-candidate-certification.dto.js';
 import { UpdateCandidateProfileSectionsDto } from './dto/update-candidate-profile-sections.dto.js';
+import { CreateSavedSearchDto } from './dto/saved-search.dto.js';
 
 @ApiTags('Candidate')
 @ApiBearerAuth()
@@ -29,6 +31,32 @@ import { UpdateCandidateProfileSectionsDto } from './dto/update-candidate-profil
 @Roles(UserRole.CANDIDATE)
 export class CandidateController {
   constructor(private readonly service: CandidateService) {}
+  @Get('profile/completeness') getCompleteness(@CurrentUser() user: { sub: string }, @Query('resumeId') resumeId?: string) { return this.service.getProfileCompleteness(user.sub, resumeId); }
+  @Get('saved-searches') listSavedSearches(@CurrentUser() user: { sub: string }) { return this.service.listSavedSearches(user.sub); }
+  @Post('saved-searches') createSavedSearch(@CurrentUser() user: { sub: string }, @Body() dto: CreateSavedSearchDto) { return this.service.createSavedSearch(user.sub, dto); }
+  @Patch('saved-searches/:id') updateSavedSearch(@CurrentUser() user: { sub: string }, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateSavedSearchDto) { return this.service.updateSavedSearch(user.sub, id, dto); }
+  @Delete('saved-searches/:id') deleteSavedSearch(@CurrentUser() user: { sub: string }, @Param('id', ParseUUIDPipe) id: string) { return this.service.deleteSavedSearch(user.sub, id); }
+  @Get('favorites') listFavorites(@CurrentUser() user: { sub: string }) {
+    return this.service.listFavorites(user.sub);
+  }
+  @Post('favorites/:vacancyId') addFavorite(@CurrentUser() user: { sub: string }, @Param('vacancyId', ParseUUIDPipe) vacancyId: string) {
+    return this.service.addFavorite(user.sub, vacancyId);
+  }
+  @Delete('favorites/:vacancyId') removeFavorite(@CurrentUser() user: { sub: string }, @Param('vacancyId', ParseUUIDPipe) vacancyId: string) {
+    return this.service.removeFavorite(user.sub, vacancyId);
+  }
+  @Get('history') listHistory(@CurrentUser() user: { sub: string }) {
+    return this.service.listVacancyHistory(user.sub);
+  }
+  @Post('history/:vacancyId') recordHistory(@CurrentUser() user: { sub: string }, @Param('vacancyId', ParseUUIDPipe) vacancyId: string) {
+    return this.service.recordVacancyView(user.sub, vacancyId);
+  }
+  @Delete('history/:vacancyId') removeHistory(@CurrentUser() user: { sub: string }, @Param('vacancyId', ParseUUIDPipe) vacancyId: string) {
+    return this.service.removeVacancyHistory(user.sub, vacancyId);
+  }
+  @Delete('history') clearHistory(@CurrentUser() user: { sub: string }) {
+    return this.service.clearVacancyHistory(user.sub);
+  }
   @Get('profile') getProfile(@CurrentUser() user: { sub: string }) {
     return this.service.getProfile(user.sub);
   }

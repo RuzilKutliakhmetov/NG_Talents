@@ -570,9 +570,42 @@ export class VacancyService {
             href: `/employer/vacancies/${vacancy.id}/edit`,
           },
         });
+        if (approved) await this.notifyMatchingSubscriptions(tx, vacancy);
       }
       return updated;
     });
+  }
+
+  private async notifyMatchingSubscriptions(
+    tx: Prisma.TransactionClient,
+    vacancy: { id: string; title: string; locationCity: string | null; locationRegion: string; employerId: string },
+  ) {
+    const subscriptions = await tx.subscription.findMany({
+      where: { enabled: true, frequency: 'IMMEDIATE' },
+      select: { id: true, userId: true, filters: true },
+    });
+    for (const subscription of subscriptions) {
+      const filters = subscription.filters as Record<string, unknown>;
+      const title = typeof filters.title === 'string' ? filters.title.trim().toLowerCase() : '';
+      const city = typeof filters.locationCity === 'string' ? filters.locationCity.trim().toLowerCase() : '';
+      const region = typeof filters.locationRegion === 'string' ? filters.locationRegion : '';
+      if (title && !vacancy.title.toLowerCase().includes(title)) continue;
+      if (city && vacancy.locationCity?.toLowerCase() !== city) continue;
+      if (region && vacancy.locationRegion !== region) continue;
+      const delivery = await tx.subscriptionDelivery.createMany({
+        data: [{ subscriptionId: subscription.id, vacancyId: vacancy.id }],
+        skipDuplicates: true,
+      });
+      if (!delivery.count) continue;
+      await this.notifications.enqueue(tx, {
+        eventKey: `vacancy-subscription:${subscription.id}:${vacancy.id}`,
+        userIds: [subscription.userId],
+        type: NotificationType.VACANCY_SUBSCRIPTION,
+        title: 'Новая подходящая вакансия',
+        message: `Опубликована вакансия «${vacancy.title}».`,
+        data: { entityType: 'vacancy', entityId: vacancy.id, href: `/vacancies/${vacancy.id}` },
+      });
+    }
   }
 
   private async assertCanAccessEmployer(

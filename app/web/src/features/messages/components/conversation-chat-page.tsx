@@ -3,7 +3,6 @@
 import { ScrollArea } from '@base-ui/react/scroll-area'
 import {
 	ArrowLeft,
-	BriefcaseBusiness,
 	Check,
 	CheckCheck,
 	Download,
@@ -475,7 +474,6 @@ export function ConversationChatPage({
 									target='_blank'
 									rel='noreferrer'
 								>
-									<BriefcaseBusiness aria-hidden='true' />
 									<span className='hidden sm:inline'>Вакансия</span>
 									<ExternalLink aria-hidden='true' className='size-3' />
 								</Link>
@@ -627,10 +625,10 @@ export function ConversationChatPage({
 																					download={attachment.originalName}
 																					aria-label={`Скачать ${attachment.originalName}`}
 																					title={`Скачать ${attachment.originalName}`}
-																					className='absolute bottom-2 right-2 inline-flex size-6 items-center justify-center rounded-full bg-background/90 text-[0px] shadow-md transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+																					className='absolute bottom-2 right-2 inline-flex size-5 items-center justify-center rounded-full bg-background/90 text-[0px] shadow-md transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 																				>
 																					<Download
-																						className='size-5'
+																						className='size-3'
 																						aria-hidden='true'
 																					/>
 																				</a>

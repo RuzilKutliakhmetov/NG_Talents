@@ -24,6 +24,7 @@ import type {
   WorkFormat,
 } from "../types";
 import { CandidateProfileSections } from "./candidate-profile-sections";
+import { ProfileCompletenessCard } from "./profile-completeness-card";
 import {
   profileValues,
   profilePatch,
@@ -61,12 +62,7 @@ export function CandidateProfilePage() {
     );
   }
 
-  return (
-    <CandidateProfileForm
-      key={profileQuery.data.updatedAt}
-      profile={profileQuery.data}
-    />
-  );
+  return <><ProfileCompletenessCard /><CandidateProfileForm key={profileQuery.data.updatedAt} profile={profileQuery.data} /></>;
 }
 
 function CandidateProfileForm({ profile }: { profile: CandidateProfile }) {

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Copy, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Copy, Download, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +11,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { normalizeApiError } from "@/lib/api/api-error";
 import { cn } from "cn";
+import { ResumeStatistics } from "./resume-statistics";
+import { ProfileCompletenessCard } from "./profile-completeness-card";
 
 import {
   useArchiveResume,
@@ -19,6 +22,7 @@ import {
   useStructuredResumes,
   useUnpublishResume,
 } from "../hooks";
+import { downloadResumePdf } from "../api";
 
 const statusLabels = {
   DRAFT: "Черновик",
@@ -33,6 +37,7 @@ export function CandidateResumesPage() {
   const archive = useArchiveResume();
   const copy = useCopyResume();
   const remove = useDeleteResume();
+  const [pdfId, setPdfId] = useState<string | null>(null);
 
   const runAction = async (
     action: (id: string) => Promise<unknown>,
@@ -45,6 +50,22 @@ export function CandidateResumesPage() {
     } catch (error) {
       toast.error(normalizeApiError(error).message);
     }
+  };
+
+  const exportPdf = async (id: string, title: string) => {
+    setPdfId(id);
+    try {
+      const blob = await downloadResumePdf(id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${title || "resume"}.pdf`.replace(/[\\/:*?"<>|]/g, "_");
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success("PDF резюме скачан.");
+    } catch (error) {
+      toast.error(normalizeApiError(error).message);
+    } finally { setPdfId(null); }
   };
 
   if (query.isPending) {
@@ -77,6 +98,8 @@ export function CandidateResumesPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
+      <ResumeStatistics resumes={query.data ?? []} />
+      <ProfileCompletenessCard />
       <Card>
         <CardHeader className="border-b sm:flex-row sm:items-center sm:justify-between">
           <CardTitle>Мои резюме</CardTitle>
@@ -129,6 +152,10 @@ export function CandidateResumesPage() {
                       ) : null}
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      <Button type="button" variant="outline" size="sm" disabled={pdfId === resume.id} onClick={() => void exportPdf(resume.id, resume.desiredPosition || resume.title)}>
+                        <Download aria-hidden="true" />
+                        {pdfId === resume.id ? "Формирование…" : "PDF"}
+                      </Button>
                       <Link
                         href={`/candidate/resumes/${resume.id}`}
                         className={cn(buttonVariants({ variant: "outline", size: "sm" }))}

@@ -12,7 +12,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { authStore } from "@/features/auth/store";
@@ -87,11 +86,13 @@ export function NotificationsPage() {
   const count = countQuery.data ?? 0;
 
   return (
-    <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6">
+    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
       <Card>
         <CardHeader className="gap-4 border-b sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle className="text-xl">Уведомления</CardTitle>
+            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+              Уведомления
+            </h1>
             <CardDescription className="mt-1">
               Непрочитанных: {count}
             </CardDescription>
@@ -122,7 +123,7 @@ export function NotificationsPage() {
           </div>
         </CardHeader>
         <CardContent className="gap-0 px-0 py-0">
-          <div className="flex gap-2 border-b px-4 py-3">
+          <div className="flex flex-wrap gap-2 border-b bg-muted/40 px-4 py-3">
             <Button
               type="button"
               size="sm"
@@ -185,13 +186,11 @@ export function NotificationsPage() {
               onMarkRead={(notification) =>
                 void handleMarkRead(notification.id)
               }
-              onDelete={(notification) =>
-                void handleDelete(notification.id)
-              }
+              onDelete={(notification) => void handleDelete(notification.id)}
             />
           )}
           {listQuery.data ? (
-            <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
               <p className="text-sm text-muted-foreground">
                 {listQuery.data.pagination.total === 0
                   ? "Нет уведомлений"

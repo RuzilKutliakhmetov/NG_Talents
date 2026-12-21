@@ -64,6 +64,12 @@ export class VacancyController {
   }
 
   @Public()
+  @Get('highlights')
+  highlights() {
+    return this.service.highlights();
+  }
+
+  @Public()
   @Get(':id')
   getPublic(@Param('id', ParseUUIDPipe) id: string) {
     return this.service.getPublic(id);

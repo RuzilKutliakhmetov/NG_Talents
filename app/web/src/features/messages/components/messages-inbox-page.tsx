@@ -122,17 +122,17 @@ export function MessagesInboxPage({ role }: MessagesInboxPageProps) {
 	}, [searchInput])
 
 	return (
-		<main className='flex w-full flex-1 flex-col px-3 py-4 sm:px-6 sm:py-8'>
-			<Card className='flex h-[calc(100dvh-9rem)] min-h-144 w-full shrink-0 flex-col gap-0 py-2'>
-				<CardHeader className='shrink-0 border-b sm:flex-row sm:items-center sm:justify-between pb-2!'>
-					<div className='flex flex-row gap-2 sm:flex-row sm:items-center sm:gap-4'>
-						<CardTitle className='text-xl'>Чаты</CardTitle>
-						<div className='mt-3 flex flex-wrap items-center gap-2'>
-							<div className='relative min-w-56 flex-1'>
+		<main className='flex w-full flex-1 flex-col px-3 py-4 sm:px-6 sm:py-5'>
+			<Card className='flex h-[calc(100dvh-9rem)] min-h-96 max-h-[60rem] w-full shrink-0 flex-col gap-0 overflow-hidden rounded-2xl border py-0 shadow-none'>
+				<CardHeader className='shrink-0 border-b px-4 py-4 sm:px-6'>
+					<div className='flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:gap-6'>
+						<CardTitle className='text-2xl font-bold tracking-tight'>Чаты</CardTitle>
+						<div className='flex min-w-0 flex-1 flex-wrap items-center gap-2'>
+							<div className='relative min-w-0 max-w-md flex-1 basis-44'>
 								<Search className='pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground' />
 								<Input
 									value={searchInput}
-									placeholder='Поиск по чатам'
+									aria-label='Поиск по чатам' placeholder='Поиск по чатам'
 									className='pl-8'
 									onChange={event => {
 										setSearchInput(event.target.value)
@@ -141,7 +141,7 @@ export function MessagesInboxPage({ role }: MessagesInboxPageProps) {
 							</div>
 							<Button
 								type='button'
-								variant={unreadOnly ? 'secondary' : 'outline'}
+								aria-pressed={unreadOnly} variant={unreadOnly ? 'secondary' : 'outline'}
 								size='sm'
 								onClick={() => {
 									setUnreadOnly(value => !value)
@@ -213,9 +213,9 @@ export function MessagesInboxPage({ role }: MessagesInboxPageProps) {
 													? 'page'
 													: undefined
 											}
-											className='flex min-w-0 items-center gap-4 px-4 py-4 outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6'
+											className='flex min-w-0 items-center gap-4 px-4 py-4 outline-none transition-colors border-l-4 border-transparent hover:bg-muted/50 aria-[current=page]:border-primary aria-[current=page]:bg-secondary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6'
 										>
-											<span className='flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground'>
+											<span className='flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground'>
 												<UserRound aria-hidden='true' />
 											</span>
 											<span className='min-w-0 flex-1'>

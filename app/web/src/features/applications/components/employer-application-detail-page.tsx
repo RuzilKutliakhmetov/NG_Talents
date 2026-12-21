@@ -67,8 +67,8 @@ export function EmployerApplicationDetailPage({
 
   if (!employerId) {
     return (
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
-        <Card className="p-6" role="alert">
+      <main className="mx-auto w-full max-w-[85rem] flex-1 px-4 py-8 sm:px-6">
+        <Card className="rounded-2xl border p-6 shadow-none" role="alert">
           Подключите компанию, чтобы открыть её отклик.
         </Card>
       </main>
@@ -77,7 +77,7 @@ export function EmployerApplicationDetailPage({
 
   if (applicationQuery.isPending) {
     return (
-      <main className="mx-auto w-full max-w-5xl flex-1 space-y-4 px-4 py-8 sm:px-6">
+      <main className="mx-auto w-full max-w-[85rem] flex-1 space-y-4 px-4 py-8 sm:px-6">
         <Skeleton className="h-56 rounded-2xl" />
         <Skeleton className="h-64 rounded-2xl" />
       </main>
@@ -86,8 +86,8 @@ export function EmployerApplicationDetailPage({
 
   if (applicationQuery.isError) {
     return (
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
-        <Card className="p-6" role="alert">
+      <main className="mx-auto w-full max-w-[85rem] flex-1 px-4 py-8 sm:px-6">
+        <Card className="rounded-2xl border p-6 shadow-none" role="alert">
           <h1 className="text-xl font-semibold">Не удалось загрузить отклик</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {formatApiError(applicationQuery.error)}
@@ -157,7 +157,7 @@ export function EmployerApplicationDetailPage({
   };
 
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 space-y-5 px-4 py-8 sm:px-6">
+    <main className="mx-auto w-full max-w-[85rem] flex-1 space-y-5 px-4 py-8 sm:px-6">
       <Link
         href="/employer/applications"
         className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
@@ -167,7 +167,7 @@ export function EmployerApplicationDetailPage({
       <Card className="p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold">
+            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
               {application.candidate.firstName} {application.candidate.lastName}
             </h1>
             <p className="mt-1 text-muted-foreground">

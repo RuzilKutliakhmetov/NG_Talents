@@ -28,9 +28,11 @@ export function VacancyPagination({
         {meta.total > 0
           ? `Показаны ${firstItem}–${lastItem} из ${meta.total}`
           : "Найдено 0 вакансий"}
-        {meta.totalPages > 0 ? ` · Страница ${currentPage} из ${meta.totalPages}` : ""}
+        {meta.totalPages > 0
+          ? ` · Страница ${currentPage} из ${meta.totalPages}`
+          : ""}
       </p>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"
           size="sm"

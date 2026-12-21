@@ -3,15 +3,122 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
-import { Card } from "@/components/ui/card";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "cn";
-
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { CandidateNavigation } from "@/features/applications/components/candidate-navigation";
+import {
+  formatSalary,
+  getEmploymentLabel,
+  getWorkFormatLabel,
+} from "@/features/vacancies/lib";
+type Company = {
+  shortName: string | null;
+  legalName: string;
+  description: string | null;
+  website: string | null;
+  vacancies: {
+    id: string;
+    title: string;
+    city: string | null;
+    employmentType: string;
+    workFormat: string;
+    salaryMin: number | null;
+    salaryMax: number | null;
+    salaryCurrency: string;
+  }[];
+};
 export default function PublicEmployerPage() {
   const { id } = useParams<{ id: string }>();
-  const query = useQuery({ queryKey: ["public-employer", id], queryFn: async () => (await apiClient.get(`/public/employers/${encodeURIComponent(id)}`)).data, enabled: Boolean(id) });
-  if (query.isPending) return <main className="mx-auto max-w-5xl p-8">Загрузка страницы работодателя…</main>;
-  if (query.isError) return <main className="mx-auto max-w-5xl p-8">Работодатель не найден или страница недоступна.</main>;
-  const employer = query.data;
-  return <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6"><Card className="overflow-hidden"><div className="bg-primary/10 p-8"><h1 className="text-3xl font-semibold">{employer.shortName || employer.legalName}</h1>{employer.address ? <p className="mt-2 text-muted-foreground">{employer.address}</p> : null}<p className="mt-3 text-sm">Активных вакансий: {employer.vacanciesCount}</p></div><div className="space-y-8 p-6"><section><h2 className="text-xl font-semibold">О компании</h2><p className="mt-3 whitespace-pre-wrap text-muted-foreground">{employer.description || "Описание компании пока не добавлено."}</p>{employer.website ? <a className="mt-3 inline-block text-primary underline" href={employer.website} target="_blank" rel="noreferrer">Сайт компании</a> : null}</section><section><h2 className="text-xl font-semibold">Вакансии</h2><div className="mt-4 grid gap-3">{employer.vacancies.map((vacancy: { id: string; title: string; city: string | null; employmentType: string | null }) => <Card key={vacancy.id} className="p-4"><h3 className="font-semibold">{vacancy.title}</h3><p className="mt-1 text-sm text-muted-foreground">{[vacancy.city, vacancy.employmentType].filter(Boolean).join(" • ")}</p><Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-3")} href={`/vacancies/${vacancy.id}`}>Открыть вакансию</Link></Card>)}</div></section></div></Card></main>;
+  const query = useQuery({
+    queryKey: ["public-employer", id],
+    queryFn: async () =>
+      (
+        await apiClient.get<Company>(
+          "/public/employers/" + encodeURIComponent(id),
+        )
+      ).data,
+    retry: false,
+  });
+  const company = query.data;
+  const name = company?.shortName || company?.legalName;
+  return (
+    <div data-workspace="candidate" className="min-h-dvh bg-canvas">
+      <CandidateNavigation />
+      <main className="mx-auto max-w-[85rem] space-y-6 px-4 py-8 sm:px-6">
+        <Link
+          className="text-sm text-primary hover:underline"
+          href="/vacancies"
+        >
+          ← Каталог вакансий
+        </Link>
+        {query.isPending ? (
+          <Skeleton className="h-64" />
+        ) : !company ? (
+          <div role="alert" className="rounded-2xl border bg-card p-6">
+            Страница компании недоступна.{" "}
+            <Button variant="outline" onClick={() => void query.refetch()}>
+              Повторить
+            </Button>
+          </div>
+        ) : (
+          <>
+            <header className="rounded-3xl bg-linear-to-br from-[#092c24] to-[#095e43] p-6 text-white sm:p-10">
+              <p className="text-sm text-emerald-100">Работодатель</p>
+              <h1 className="my-3 text-3xl font-bold tracking-tight wrap-anywhere sm:text-4xl">
+                {name}
+              </h1>
+              <a href="#jobs" className="underline underline-offset-4">
+                Открытых вакансий — {company.vacancies.length}
+              </a>
+            </header>
+            <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
+              <section id="jobs" className="space-y-4">
+                <h2 className="text-2xl font-bold">Вакансии компании</h2>
+                {!company.vacancies.length && (
+                  <p>Открытых вакансий пока нет.</p>
+                )}
+                {company.vacancies.map((v) => (
+                  <Link
+                    className="grid gap-2 rounded-2xl border bg-card p-5 wrap-anywhere hover:border-primary"
+                    key={v.id}
+                    href={"/vacancies/" + v.id}
+                  >
+                    <strong className="text-xl">{v.title}</strong>
+                    <span>
+                      {formatSalary(v.salaryMin, v.salaryMax, v.salaryCurrency)}
+                    </span>
+                    <span className="text-sm text-muted-foreground">
+                      {[
+                        v.city,
+                        getEmploymentLabel(v.employmentType),
+                        getWorkFormatLabel(v.workFormat),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </Link>
+                ))}
+              </section>
+              <aside className="space-y-3 rounded-2xl border bg-card p-6 wrap-anywhere">
+                <h2 className="text-xl font-bold">О компании</h2>
+                <p className="whitespace-pre-line">
+                  {company.description || "Компания пока не добавила описание."}
+                </p>
+                {company.website && /^https?:\/\//i.test(company.website) && (
+                  <a
+                    className="text-primary underline"
+                    href={company.website}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Сайт компании ↗
+                  </a>
+                )}
+              </aside>
+            </div>
+          </>
+        )}
+      </main>
+    </div>
+  );
 }

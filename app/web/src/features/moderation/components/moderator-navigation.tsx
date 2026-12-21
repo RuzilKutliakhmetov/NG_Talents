@@ -16,7 +16,7 @@ export function ModeratorNavigation() {
 
   return (
     <header className="border-b bg-background">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-4 sm:px-6 md:flex-row md:items-center md:justify-between">
+      <div className="mx-auto flex w-full max-w-[85rem] flex-col gap-3 px-4 py-4 sm:px-6 md:flex-row md:items-center md:justify-between">
         <Link href="/moderator" className="text-lg font-semibold tracking-tight">
           NG Talents <span className="text-muted-foreground">/ Модерация</span>
         </Link>

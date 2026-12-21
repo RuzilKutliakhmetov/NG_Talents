@@ -107,6 +107,10 @@ export function useCreateApplication() {
     onSuccess: async (application) => {
       await Promise.all([
         queryClient.invalidateQueries({
+          predicate: ({ queryKey }) =>
+            queryKey[0] === "candidate" && queryKey[2] === "recommendations",
+        }),
+        queryClient.invalidateQueries({
           queryKey: applicationKeys.candidateLists,
         }),
         queryClient.invalidateQueries({
@@ -192,8 +196,7 @@ export function useEmployerApplicationResume(
       ...applicationKeys.employerDetail(employerId, applicationId),
       "resume",
     ],
-    queryFn: () =>
-      getEmployerApplicationResume(employerId, applicationId),
+    queryFn: () => getEmployerApplicationResume(employerId, applicationId),
     enabled: Boolean(employerId && applicationId),
     retry: false,
   });
@@ -212,6 +215,7 @@ function useEmployerApplicationMutation<TVariables, TResult>(
         queryClient.invalidateQueries({
           queryKey: applicationKeys.employerLists(employerId),
         }),
+        queryClient.invalidateQueries({queryKey:["employer",employerId,"dashboard"]}),
         queryClient.invalidateQueries({
           queryKey: applicationKeys.employerDetail(employerId, applicationId),
         }),

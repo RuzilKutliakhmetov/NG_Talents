@@ -123,10 +123,10 @@ export function VacancyReviewPage({
   };
 
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+    <main className="mx-auto w-full max-w-[85rem] flex-1 px-4 py-8 sm:px-6">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
             Проверка вакансии
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -142,7 +142,7 @@ export function VacancyReviewPage({
       </div>
 
       {!employerId ? (
-        <Card className="p-6" role="alert">
+        <Card className="rounded-2xl border p-6 shadow-none" role="alert">
           Не указан ID компании. Вернитесь к вводу идентификаторов и загрузите
           вакансию через её компанию.
         </Card>
@@ -152,7 +152,7 @@ export function VacancyReviewPage({
           <Skeleton className="h-[460px] rounded-2xl" />
         </div>
       ) : vacancyQuery.isError ? (
-        <Card className="p-6" role="alert">
+        <Card className="rounded-2xl border p-6 shadow-none" role="alert">
           <h2 className="text-lg font-semibold">
             Не удалось загрузить вакансию
           </h2>

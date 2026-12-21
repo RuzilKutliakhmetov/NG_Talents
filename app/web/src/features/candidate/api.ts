@@ -26,3 +26,4 @@ export const createSavedSearch = async (input: { name?: string; filters: Record<
 export const updateSavedSearch = async ({ id, ...input }: { id: string; name?: string; filters: Record<string, unknown>; enabled?: boolean; frequency?: 'IMMEDIATE' | 'DAILY' | 'WEEKLY' }) => (await apiClient.patch(`/candidate/saved-searches/${id}`, input)).data
 export const deleteSavedSearch = async (id: string) => (await apiClient.delete(`/candidate/saved-searches/${id}`)).data
 export const getProfileCompleteness = async (resumeId?: string) => (await apiClient.get('/candidate/profile/completeness', { params: resumeId ? { resumeId } : undefined })).data
+export const makePrimary = async (id:string) => (await apiClient.post("/candidate/resumes/"+encodeURIComponent(id)+"/primary")).data

@@ -15,6 +15,7 @@ import { ResumeStatistics } from "./resume-statistics";
 import { ProfileCompletenessCard } from "./profile-completeness-card";
 
 import {
+  useMakePrimary,
   useArchiveResume,
   useCopyResume,
   useDeleteResume,
@@ -34,6 +35,7 @@ export function CandidateResumesPage() {
   const query = useStructuredResumes();
   const publish = usePublishResume();
   const unpublish = useUnpublishResume();
+  const primary = useMakePrimary();
   const archive = useArchiveResume();
   const copy = useCopyResume();
   const remove = useDeleteResume();
@@ -65,12 +67,14 @@ export function CandidateResumesPage() {
       toast.success("PDF резюме скачан.");
     } catch (error) {
       toast.error(normalizeApiError(error).message);
-    } finally { setPdfId(null); }
+    } finally {
+      setPdfId(null);
+    }
   };
 
   if (query.isPending) {
     return (
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
+      <main className="mx-auto w-full max-w-[85rem] flex-1 px-4 py-8 sm:px-6">
         <Skeleton className="h-80 rounded-2xl" />
       </main>
     );
@@ -78,7 +82,7 @@ export function CandidateResumesPage() {
 
   if (query.isError) {
     return (
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
+      <main className="mx-auto w-full max-w-[85rem] flex-1 px-4 py-8 sm:px-6">
         <Card className="p-6" role="alert">
           <p className="text-sm text-destructive">
             {normalizeApiError(query.error).message}
@@ -97,147 +101,208 @@ export function CandidateResumesPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
-      <ResumeStatistics resumes={query.data ?? []} />
-      <ProfileCompletenessCard />
-      <Card>
-        <CardHeader className="border-b sm:flex-row sm:items-center sm:justify-between">
-          <CardTitle>Мои резюме</CardTitle>
-          <Link
-            href="/candidate/resumes/new"
-            className={cn(buttonVariants({ size: "sm" }))}
-          >
-            <Plus aria-hidden="true" />
-            Создать резюме
-          </Link>
-        </CardHeader>
-        <CardContent className="gap-0 px-0 py-0">
-          {query.data.length === 0 ? (
-            <div className="p-10 text-center">
-              <p className="font-medium">У вас пока нет резюме</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Создайте структурированное резюме для откликов.
-              </p>
-            </div>
-          ) : (
-            <ul className="divide-y">
-              {query.data.map((resume) => (
-                <li key={resume.id} className="px-4 py-5 sm:px-6">
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="truncate font-semibold">
-                          {resume.desiredPosition || "Профессия не указана"}
-                        </h2>
-                        <Badge variant="outline">{statusLabels[resume.status]}</Badge>
-                        {resume.isPrimary ? <Badge>Основное</Badge> : null}
-                      </div>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {resume.specialization || "Специализация не указана"}
-                        {resume.city ? ` · ${resume.city}` : ""}
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Обновлено:{" "}
-                        {new Intl.DateTimeFormat("ru-RU", {
-                          dateStyle: "medium",
-                        }).format(new Date(resume.updatedAt))}
-                      </p>
-                      {resume.completion ? (
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          Заполненность: {resume.completion.percent}% ·{" "}
-                          {resume.completion.canPublish
-                            ? "готово к публикации"
-                            : "требуется заполнение"}
+    <main className="mx-auto w-full max-w-[85rem] flex-1 px-4 py-8 sm:px-6">
+      <h1 className="mb-6 text-3xl font-bold tracking-tight sm:text-4xl">
+        Мои резюме
+      </h1>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20.5rem]">
+        <Card>
+          <CardHeader className="border-b sm:flex-row sm:items-center sm:justify-between">
+            <CardTitle>Резюме для откликов</CardTitle>
+            <Link
+              href="/candidate/resumes/new"
+              className={cn(buttonVariants({ size: "sm" }))}
+            >
+              <Plus aria-hidden="true" />
+              Создать резюме
+            </Link>
+          </CardHeader>
+          <CardContent className="gap-0 px-0 py-0">
+            {query.data.length === 0 ? (
+              <div className="p-10 text-center">
+                <p className="font-medium">У вас пока нет резюме</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Создайте структурированное резюме для откликов.
+                </p>
+              </div>
+            ) : (
+              <ul className="divide-y">
+                {query.data.map((resume) => (
+                  <li key={resume.id} className="px-4 py-5 sm:px-6">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="truncate font-semibold">
+                            {resume.desiredPosition || "Профессия не указана"}
+                          </h2>
+                          <Badge variant="outline">
+                            {statusLabels[resume.status]}
+                          </Badge>
+                          {resume.isPrimary ? <Badge>Основное</Badge> : null}
+                        </div>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {resume.specialization || "Специализация не указана"}
+                          {resume.city ? ` · ${resume.city}` : ""}
                         </p>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button type="button" variant="outline" size="sm" disabled={pdfId === resume.id} onClick={() => void exportPdf(resume.id, resume.desiredPosition || resume.title)}>
-                        <Download aria-hidden="true" />
-                        {pdfId === resume.id ? "Формирование…" : "PDF"}
-                      </Button>
-                      <Link
-                        href={`/candidate/resumes/${resume.id}`}
-                        className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-                      >
-                        Открыть
-                      </Link>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={copy.isPending}
-                        onClick={() =>
-                          void runAction(copy.mutateAsync, resume.id, "Копия создана.")
-                        }
-                      >
-                        <Copy aria-hidden="true" />
-                        Копия
-                      </Button>
-                      {resume.status === "DRAFT" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={publish.isPending}
-                          onClick={() =>
-                            void runAction(publish.mutateAsync, resume.id, "Резюме опубликовано.")
-                          }
-                        >
-                          Опубликовать
-                        </Button>
-                      ) : null}
-                      {resume.status === "PUBLISHED" ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          disabled={unpublish.isPending}
-                          onClick={() =>
-                            void runAction(unpublish.mutateAsync, resume.id, "Резюме снято с публикации.")
-                          }
-                        >
-                          Снять
-                        </Button>
-                      ) : null}
-                      {resume.status !== "ARCHIVED" ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Обновлено:{" "}
+                          {new Intl.DateTimeFormat("ru-RU", {
+                            dateStyle: "medium",
+                          }).format(new Date(resume.updatedAt))}
+                        </p>
+                        {resume.completion ? (
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            Заполненность: {resume.completion.percent}% ·{" "}
+                            {resume.completion.canPublish
+                              ? "готово к публикации"
+                              : "требуется заполнение"}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {!resume.isPrimary && resume.status === "PUBLISHED" && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={primary.isPending}
+                            onClick={() =>
+                              void runAction(
+                                primary.mutateAsync,
+                                resume.id,
+                                "Основное резюме изменено.",
+                              )
+                            }
+                          >
+                            Сделать основным
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
-                          disabled={archive.isPending}
+                          disabled={pdfId === resume.id}
                           onClick={() =>
-                            window.confirm("Переместить резюме в архив?")
-                              ? void runAction(archive.mutateAsync, resume.id, "Резюме архивировано.")
-                              : undefined
+                            void exportPdf(
+                              resume.id,
+                              resume.desiredPosition || resume.title,
+                            )
                           }
                         >
-                          В архив
+                          <Download aria-hidden="true" />
+                          {pdfId === resume.id ? "Формирование…" : "PDF"}
                         </Button>
-                      ) : null}
-                      {resume.status === "DRAFT" ? (
+                        <Link
+                          href={`/candidate/resumes/${resume.id}`}
+                          className={cn(
+                            buttonVariants({ variant: "outline", size: "sm" }),
+                          )}
+                        >
+                          Открыть
+                        </Link>
                         <Button
                           type="button"
-                          variant="destructive"
-                          size="icon-sm"
-                          aria-label="Удалить черновик резюме"
-                          disabled={remove.isPending}
+                          variant="outline"
+                          size="sm"
+                          disabled={copy.isPending}
                           onClick={() =>
-                            window.confirm("Удалить черновик резюме?")
-                              ? void runAction(remove.mutateAsync, resume.id, "Черновик удалён.")
-                              : undefined
+                            void runAction(
+                              copy.mutateAsync,
+                              resume.id,
+                              "Копия создана.",
+                            )
                           }
                         >
-                          <Trash2 aria-hidden="true" />
+                          <Copy aria-hidden="true" />
+                          Копия
                         </Button>
-                      ) : null}
+                        {resume.status === "DRAFT" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={publish.isPending}
+                            onClick={() =>
+                              void runAction(
+                                publish.mutateAsync,
+                                resume.id,
+                                "Резюме опубликовано.",
+                              )
+                            }
+                          >
+                            Опубликовать
+                          </Button>
+                        ) : null}
+                        {resume.status === "PUBLISHED" ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={unpublish.isPending}
+                            onClick={() =>
+                              void runAction(
+                                unpublish.mutateAsync,
+                                resume.id,
+                                "Резюме снято с публикации.",
+                              )
+                            }
+                          >
+                            Снять
+                          </Button>
+                        ) : null}
+                        {resume.status !== "ARCHIVED" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={archive.isPending}
+                            onClick={() =>
+                              window.confirm("Переместить резюме в архив?")
+                                ? void runAction(
+                                    archive.mutateAsync,
+                                    resume.id,
+                                    "Резюме архивировано.",
+                                  )
+                                : undefined
+                            }
+                          >
+                            В архив
+                          </Button>
+                        ) : null}
+                        {resume.status === "DRAFT" ? (
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon-sm"
+                            aria-label="Удалить черновик резюме"
+                            disabled={remove.isPending}
+                            onClick={() =>
+                              window.confirm("Удалить черновик резюме?")
+                                ? void runAction(
+                                    remove.mutateAsync,
+                                    resume.id,
+                                    "Черновик удалён.",
+                                  )
+                                : undefined
+                            }
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+        <aside>
+          <ProfileCompletenessCard />
+          <Link href="/candidate/profile" className="text-primary underline">
+            Редактировать профиль
+          </Link>
+        </aside>
+      </div>
+      <ResumeStatistics resumes={query.data ?? []} />
     </main>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { CompactPanel } from "@/components/compact-panel";
 
 import {
   FormEvent,
@@ -13,14 +14,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { normalizeApiError } from "@/lib/api/api-error";
-import { cn } from "cn";
+import { authStore } from "@/features/auth/store";
+import {
+  getEmploymentLabel,
+  getWorkFormatLabel,
+} from "@/features/vacancies/lib";
 
 import {
   useCandidateProfile,
@@ -44,11 +49,11 @@ interface ResumeEditorPageProps {
 export function ResumeEditorPage({ id }: ResumeEditorPageProps) {
   const router = useRouter();
   const resumeQuery = useStructuredResume(id ?? "");
-  const profileQuery = useCandidateProfile(!id);
+  const profileQuery = useCandidateProfile();
   const create = useCreateStructuredResume();
   const update = useUpdateStructuredResume(id ?? "");
 
-  if ((id && resumeQuery.isPending) || (!id && profileQuery.isPending)) {
+  if ((id && resumeQuery.isPending) || profileQuery.isPending) {
     return (
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
         <Skeleton className="h-96 rounded-2xl" />
@@ -56,14 +61,23 @@ export function ResumeEditorPage({ id }: ResumeEditorPageProps) {
     );
   }
 
-  if ((id && resumeQuery.isError) || (!id && profileQuery.isError)) {
-    const error = id ? resumeQuery.error : profileQuery.error;
+  if ((id && resumeQuery.isError) || profileQuery.isError) {
+    const error = resumeQuery.isError ? resumeQuery.error : profileQuery.error;
     return (
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
         <Card className="p-6" role="alert">
           <p className="text-sm text-destructive">
             {normalizeApiError(error).message}
           </p>
+          <Button
+            onClick={() =>
+              void (resumeQuery.isError
+                ? resumeQuery.refetch()
+                : profileQuery.refetch())
+            }
+          >
+            Повторить
+          </Button>
         </Card>
       </main>
     );
@@ -72,9 +86,9 @@ export function ResumeEditorPage({ id }: ResumeEditorPageProps) {
   return (
     <ResumeEditorForm
       key={id ?? "new"}
-      resumeId={id}
       resume={id ? resumeQuery.data : undefined}
-      profile={!id ? profileQuery.data : undefined}
+      profile={id ? undefined : profileQuery.data}
+      account={profileQuery.data}
       saving={id ? update.isPending : create.isPending}
       onSave={async (input) => {
         try {
@@ -92,19 +106,23 @@ export function ResumeEditorPage({ id }: ResumeEditorPageProps) {
 }
 
 function ResumeEditorForm({
-  resumeId,
+  account,
   resume,
   profile,
   saving,
   onSave,
 }: {
-  resumeId?: string;
+  account: CandidateProfile;
   resume?: StructuredResume;
   profile?: CandidateProfile;
   saving: boolean;
   onSave: (input: StructuredResumeInput) => Promise<void>;
 }) {
-  const update = useUpdateStructuredResume(resumeId ?? "");
+  const [preview, setPreview] = useState(false);
+  const user = authStore((state) => state.user);
+  const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(" ");
+  const visible = account.isPublic && !account.hideFromEmployers;
+  const archived = resume?.status === "ARCHIVED";
   const [desiredPosition, setDesiredPosition] = useState(
     resume?.desiredPosition ?? profile?.desiredPosition ?? "",
   );
@@ -143,7 +161,11 @@ function ResumeEditorForm({
         workSchedule,
         city,
         isPublic,
-        skills,
+        skills: skills.map(({ name, level, category }) => [
+          name,
+          level,
+          category,
+        ]),
       }),
     [
       desiredPosition,
@@ -168,9 +190,13 @@ function ResumeEditorForm({
     workSchedule: resume?.workSchedule ?? profile?.preferredSchedule ?? "",
     city: resume?.city ?? profile?.city ?? "",
     isPublic: resume?.isPublic ?? true,
-    skills: resume?.skills ?? [],
+    skills: (resume?.skills ?? []).map(({ name, level, category }) => [
+      name,
+      level,
+      category,
+    ]),
   });
-  const dirty = currentValue !== initialValue;
+  const dirty = Boolean(skillDraft.trim()) || currentValue !== initialValue;
 
   useEffect(() => {
     if (!dirty) return;
@@ -193,18 +219,6 @@ function ResumeEditorForm({
     isPublic,
   });
 
-  const saveSection = async (input: StructuredResumeInput) => {
-    if (!resumeId) {
-      toast.info("Сначала сохраните основную информацию резюме.");
-      return;
-    }
-    try {
-      await update.mutateAsync(input);
-      toast.success("Раздел сохранён.");
-    } catch (error) {
-      toast.error(normalizeApiError(error).message);
-    }
-  };
   const skillInput = () =>
     skills.map(({ name, category, level }, sortOrder) => ({
       name,
@@ -215,6 +229,11 @@ function ResumeEditorForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (saving || archived) return;
+    if (skillDraft.trim()) {
+      toast.error("Добавьте введённый навык или очистите поле.");
+      return;
+    }
     if (
       desiredSalary &&
       (!Number.isSafeInteger(Number(desiredSalary)) ||
@@ -230,179 +249,311 @@ function ResumeEditorForm({
   };
 
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 space-y-5 px-4 py-8 sm:px-6">
+    <main className="mx-auto w-full max-w-[85rem] flex-1 space-y-6 px-4 py-8 sm:px-6">
       <Link
         href="/candidate/resumes"
-        className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+        onNavigate={(event) => {
+          if (dirty && !window.confirm("Выйти без сохранения изменений?"))
+            event.preventDefault();
+        }}
+        className="text-sm text-muted-foreground hover:text-primary"
       >
-        К моим резюме
+        ← Мои резюме
       </Link>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            {resume ? "Редактирование резюме" : "Новое резюме"}
-          </CardTitle>
-          {dirty ? (
-            <p className="text-sm text-amber-700">
-              Есть несохранённые изменения
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+            {preview
+              ? "Предпросмотр резюме"
+              : resume
+                ? "Моё резюме"
+                : "Новое резюме"}
+          </h1>
+          <p role="status" className="mt-2 text-sm text-muted-foreground">
+            {archived
+              ? "Резюме в архиве. Для редактирования создайте копию."
+              : dirty
+                ? "Есть несохранённые изменения"
+                : "Используйте резюме для откликов и управляйте его видимостью."}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setPreview(!preview)}
+          >
+            {preview ? "К редактору" : "Предпросмотр"}
+          </Button>
+          {!preview && (
+            <Button
+              form="resume-main"
+              type="submit"
+              disabled={saving || archived}
+            >
+              {saving
+                ? "Сохраняем…"
+                : resume
+                  ? "Сохранить изменения"
+                  : "Создать черновик"}
+            </Button>
+          )}
+        </div>
+      </header>
+      {preview ? (
+        <div className="mx-auto max-w-4xl space-y-5 wrap-anywhere">
+          <Card className="gap-3 p-6">
+            <h2 className="text-2xl font-bold">
+              {desiredPosition || "Должность не указана"}
+            </h2>
+            {visible && <strong>{fullName}</strong>}
+            {visible && account.showContacts && (
+              <p>{[user?.email, user?.phone].filter(Boolean).join(" · ")}</p>
+            )}
+            <p>
+              {[
+                specialization,
+                city,
+                desiredSalary &&
+                  Number(desiredSalary).toLocaleString("ru-RU") + " ₽",
+                getEmploymentLabel(employmentType),
+                getWorkFormatLabel(workFormat),
+                workSchedule,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
-          ) : null}
-        </CardHeader>
-        <CardContent>
-          <form className="grid gap-5" onSubmit={submit}>
-            <Field label="Профессия">
-              <Input
-                value={desiredPosition}
-                maxLength={200}
-                onChange={(event) =>
-                  setDesiredPosition(event.currentTarget.value)
-                }
-              />
-            </Field>
-            <Field label="Специализация">
-              <Input
-                value={specialization}
-                maxLength={300}
-                onChange={(event) =>
-                  setSpecialization(event.currentTarget.value)
-                }
-              />
-            </Field>
-            <Field label="Профессиональное описание">
-              <Textarea
-                value={summary}
-                maxLength={10000}
-                onChange={(event) => setSummary(event.currentTarget.value)}
-              />
-            </Field>
-            <div className="max-w-sm">
-              <Field label="Желаемая зарплата">
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={desiredSalary}
-                    onChange={(event) =>
-                      setDesiredSalary(event.currentTarget.value)
-                    }
-                  />
-                  <span className="text-sm text-muted-foreground">₽</span>
-                </div>
-              </Field>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Тип занятости">
-                <select
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  value={employmentType}
-                  onChange={(event) =>
-                    setEmploymentType(
-                      event.currentTarget.value as EmploymentType | "",
-                    )
-                  }
-                >
-                  <option value="">Не указано</option>
-                  <option value="SHIFT">Сменный график</option>
-                  <option value="PERMANENT">Постоянная</option>
-                  <option value="PROJECT">Проектная</option>
-                  <option value="PART_TIME">Частичная</option>
-                  <option value="TEMPORARY">Временная</option>
-                </select>
-              </Field>
-              <Field label="Формат работы">
-                <select
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  value={workFormat}
-                  onChange={(event) =>
-                    setWorkFormat(event.currentTarget.value as WorkFormat | "")
-                  }
-                >
-                  <option value="">Не указано</option>
-                  <option value="ONSITE">Офис</option>
-                  <option value="HYBRID">Гибридный</option>
-                  <option value="REMOTE">Удалённый</option>
-                </select>
-              </Field>
-              <Field label="Город">
-                <Input
-                  value={city}
-                  maxLength={100}
-                  onChange={(event) => setCity(event.currentTarget.value)}
-                />
-              </Field>
-              <Field label="График работы">
-                <Input
-                  value={workSchedule}
-                  maxLength={300}
-                  onChange={(event) =>
-                    setWorkSchedule(event.currentTarget.value)
-                  }
-                />
-              </Field>
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={isPublic}
-                onCheckedChange={(checked) => setIsPublic(Boolean(checked))}
-              />
-              Показывать резюме работодателям
-            </label>
-            <div className="flex justify-end">
-              <Button type="submit" disabled={saving}>
-                {saving ? "Сохраняем…" : "Сохранить основную информацию"}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-
-      {resume?.completion ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Заполненность резюме</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-4">
-              <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full bg-primary"
-                  style={{ width: `${resume.completion.percent}%` }}
-                />
-              </div>
-              <strong>{resume.completion.percent}%</strong>
-            </div>
-            <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              {resume.completion.sections.map((section) => (
-                <div
-                  key={section.key}
-                  className="rounded-md border p-3 text-sm"
-                >
-                  {section.complete ? "✓ " : "○ "} {section.title}
-                </div>
+            <p className="whitespace-pre-line">{summary}</p>
+            <div className="flex flex-wrap gap-2">
+              {skills.map((item) => (
+                <span className="rounded-md bg-muted px-3 py-1" key={item.id}>
+                  {item.name}
+                </span>
               ))}
             </div>
-            {resume.completion.missing.length ? (
-              <p className="mt-3 text-sm text-amber-700">
-                Для публикации требуется: {resume.completion.missing.join(", ")}
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {resume || profile ? (
-        <ProfileSections source={resume ?? profile!} />
-      ) : null}
-      <SkillsSection
-        items={skills}
-        setItems={setSkills}
-        draft={skillDraft}
-        setDraft={setSkillDraft}
-        onSave={() => saveSection({ skills: skillInput() })}
-        pending={update.isPending}
-      />
+          </Card>
+          <ProfileSections source={resume ?? account} preview />
+        </div>
+      ) : (
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20.5rem]">
+          <div className="min-w-0 space-y-5">
+            <Card id="main">
+              <CardHeader>
+                <CardTitle>Основная информация</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <form id="resume-main" onSubmit={submit}>
+                  <fieldset
+                    disabled={archived || saving}
+                    className="grid min-w-0 gap-4 sm:grid-cols-2"
+                  >
+                    <Field label="Имя и фамилия">
+                      <Input value={fullName} readOnly />
+                    </Field>
+                    <Field label="Желаемая должность">
+                      <Input
+                        value={desiredPosition}
+                        maxLength={200}
+                        onChange={(event) =>
+                          setDesiredPosition(event.currentTarget.value)
+                        }
+                      />
+                    </Field>
+                    <Field label="Специализация">
+                      <Input
+                        value={specialization}
+                        maxLength={300}
+                        onChange={(event) =>
+                          setSpecialization(event.currentTarget.value)
+                        }
+                      />
+                    </Field>
+                    <Field label="Электронная почта">
+                      <Input value={user?.email ?? ""} readOnly />
+                    </Field>
+                    <div className="sm:col-span-2">
+                      <Field label="Профессиональное описание">
+                        <Textarea
+                          value={summary}
+                          maxLength={10000}
+                          onChange={(event) =>
+                            setSummary(event.currentTarget.value)
+                          }
+                        />
+                      </Field>
+                    </div>
+                    <div>
+                      <Field label="Желаемая зарплата">
+                        <div className="flex items-center gap-2">
+                          <Input
+                            type="number"
+                            min={1}
+                            step={1}
+                            value={desiredSalary}
+                            onChange={(event) =>
+                              setDesiredSalary(event.currentTarget.value)
+                            }
+                          />
+                          <span className="text-sm text-muted-foreground">
+                            ₽
+                          </span>
+                        </div>
+                      </Field>
+                    </div>
+                    <div className="contents">
+                      <Field label="Тип занятости">
+                        <select
+                          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                          value={employmentType}
+                          onChange={(event) =>
+                            setEmploymentType(
+                              event.currentTarget.value as EmploymentType | "",
+                            )
+                          }
+                        >
+                          <option value="">Не указано</option>
+                          <option value="SHIFT">Сменный график</option>
+                          <option value="PERMANENT">Постоянная</option>
+                          <option value="PROJECT">Проектная</option>
+                          <option value="PART_TIME">Частичная</option>
+                          <option value="TEMPORARY">Временная</option>
+                        </select>
+                      </Field>
+                      <Field label="Формат работы">
+                        <select
+                          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                          value={workFormat}
+                          onChange={(event) =>
+                            setWorkFormat(
+                              event.currentTarget.value as WorkFormat | "",
+                            )
+                          }
+                        >
+                          <option value="">Не указано</option>
+                          <option value="ONSITE">Офис</option>
+                          <option value="HYBRID">Гибридный</option>
+                          <option value="REMOTE">Удалённый</option>
+                        </select>
+                      </Field>
+                      <Field label="Город">
+                        <Input
+                          value={city}
+                          maxLength={100}
+                          onChange={(event) =>
+                            setCity(event.currentTarget.value)
+                          }
+                        />
+                      </Field>
+                      <Field label="График работы">
+                        <Input
+                          value={workSchedule}
+                          maxLength={300}
+                          onChange={(event) =>
+                            setWorkSchedule(event.currentTarget.value)
+                          }
+                        />
+                      </Field>
+                    </div>
+                  </fieldset>
+                </form>
+              </CardContent>
+            </Card>
+            <fieldset
+              id="skills"
+              disabled={saving || archived}
+              className="min-w-0"
+            >
+              <SkillsSection
+                items={skills}
+                setItems={setSkills}
+                draft={skillDraft}
+                setDraft={setSkillDraft}
+              />
+            </fieldset>
+            <ProfileSections source={resume ?? account} />
+          </div>
+          <aside className="order-first space-y-4 lg:sticky lg:top-5 lg:order-last">
+            <CompactPanel label={"Готовность и видимость" + (resume?.completion ? " · " + resume.completion.percent + "%" : "")}>
+            <Card className="gap-4 p-5">
+              <h2 className="text-xl font-bold">Готовность резюме</h2>
+              {resume?.completion ? (
+                <>
+                  <strong className="text-3xl text-primary">
+                    {resume.completion.percent}%
+                  </strong>
+                  <progress
+                    aria-label="Готовность резюме"
+                    className="h-2 w-full accent-primary"
+                    value={resume.completion.percent}
+                    max={100}
+                  />
+                  <p className="text-sm">
+                    {resume.completion.canPublish
+                      ? "Обязательные разделы заполнены"
+                      : "Заполните обязательные разделы для публикации"}
+                  </p>
+                  {dirty && (
+                    <p className="text-xs text-muted-foreground">
+                      Оценка обновится после сохранения.
+                    </p>
+                  )}
+                  {resume.completion.sections.map((section) => (
+                    <a
+                      key={section.key}
+                      className={
+                        section.complete
+                          ? "text-sm text-success"
+                          : "text-sm text-blue-700 underline"
+                      }
+                      href={
+                        "#" +
+                        (["main", "skills"].includes(section.key)
+                          ? section.key
+                          : "shared")
+                      }
+                    >
+                      {section.complete ? "✓ " : "+ "}
+                      {section.title}
+                    </a>
+                  ))}
+                </>
+              ) : (
+                <p className="text-sm">
+                  Сохраните черновик, чтобы проверить готовность.
+                </p>
+              )}
+              <div className="space-y-2 rounded-xl bg-muted p-4 text-sm">
+                <h3 className="font-semibold">Видимость</h3>
+                <label className="flex items-center gap-2">
+                  <Checkbox
+                    disabled={archived || saving}
+                    checked={isPublic}
+                    onCheckedChange={(value) => setIsPublic(Boolean(value))}
+                  />
+                  Показывать работодателям
+                </label>
+                <p>
+                  {!visible
+                    ? "Профиль скрыт настройками"
+                    : !isPublic
+                      ? "Резюме скрыто"
+                      : resume?.status === "PUBLISHED"
+                        ? "Резюме опубликовано"
+                        : "Доступно после публикации"}
+                </p>
+                <Link
+                  href="/candidate/profile"
+                  target="_blank"
+                  className="text-primary underline"
+                >
+                  Настройки профиля ↗
+                </Link>
+              </div>
+            </Card>
+            </CompactPanel>
+          </aside>
+        </div>
+      )}
     </main>
   );
 }
@@ -449,27 +600,35 @@ function period(start: string | null, end: string | null, ongoing?: string) {
 
 function ProfileSections({
   source,
+  preview = false,
 }: {
+  preview?: boolean;
   source: CandidateProfile | StructuredResume;
 }) {
   return (
     <section
+      id="shared"
       aria-label="Данные из профиля"
       className="space-y-4 [overflow-wrap:anywhere]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Данные из профиля</h2>
-        <Link
-          className="text-sm underline underline-offset-4"
-          href="/candidate/profile"
-        >
-          Редактировать профиль
-        </Link>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Изменения этих разделов в профиле появятся во всех электронных резюме и
-        в новых откликах.
-      </p>
+      {!preview && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">Данные из профиля</h2>
+            <Link
+              className="text-sm underline underline-offset-4"
+              target="_blank"
+              href="/candidate/profile"
+            >
+              Редактировать профиль
+            </Link>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Изменения этих разделов в профиле появятся во всех электронных
+            резюме и в новых откликах.
+          </p>
+        </>
+      )}
       <ProfileSection title="Опыт работы">
         {source.experiences.map((item) => (
           <article key={item.id} className="space-y-1 whitespace-pre-line">
@@ -550,15 +709,11 @@ function SkillsSection({
   setItems,
   draft,
   setDraft,
-  onSave,
-  pending,
 }: {
   items: ResumeSkill[];
   setItems: Dispatch<SetStateAction<ResumeSkill[]>>;
   draft: string;
   setDraft: Dispatch<SetStateAction<string>>;
-  onSave: () => void;
-  pending: boolean;
 }) {
   const add = () => {
     const name = draft.trim();
@@ -588,6 +743,13 @@ function SkillsSection({
         <div className="flex gap-2">
           <Input
             value={draft}
+            aria-label="Название навыка"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                add();
+              }
+            }}
             placeholder="Название навыка"
             onChange={(event) => setDraft(event.currentTarget.value)}
           />
@@ -640,11 +802,6 @@ function SkillsSection({
               </button>
             </span>
           ))}
-        </div>
-        <div className="flex justify-end">
-          <Button type="button" disabled={pending} onClick={onSave}>
-            Сохранить навыки
-          </Button>
         </div>
       </CardContent>
     </Card>

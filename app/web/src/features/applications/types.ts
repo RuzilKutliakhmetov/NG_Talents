@@ -30,8 +30,13 @@ export interface CandidateApplicationDetail extends CandidateApplicationResult {
   resumeSnapshot: Record<string, unknown> | null;
 }
 
-export interface EmployerApplication extends Pick<Application, "id" | "status" | "appliedAt"> {
+export interface EmployerApplication extends Pick<
+  Application,
+  "id" | "status" | "appliedAt"
+> {
   hidden: boolean;
+  allowedStatuses: EmployerStatus[];
+  conversationId: string | null;
   candidate: { firstName: string; lastName: string; email: string | null };
   vacancy: { id: string; title: string; employerId: string };
 }
@@ -68,6 +73,8 @@ export interface CandidateApplicationQuery {
 }
 
 export interface EmployerApplicationQuery {
+  stage?: "review" | "completed";
+  search?: string;
   vacancyId?: string;
   status?: ApplicationStatus;
   page: number;

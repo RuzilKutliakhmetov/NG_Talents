@@ -1,7 +1,85 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import { AuthGuard } from "@/features/auth/components/auth-guard";
+import { authStore } from "@/features/auth/store";
+import { ApplicationTabs } from "@/features/applications/components/application-tabs";
 import { apiClient } from "@/lib/api/client";
-import { Card } from "@/components/ui/card";
-function CalendarContent() { const query = useQuery({ queryKey: ["candidate", "calendar", "interviews"], queryFn: async () => (await apiClient.get("/candidate/calendar/interviews")).data as Array<{ applicationId: string; vacancyTitle: string; employer: string; scheduledAt: string; comment: string | null }> }); if (query.isPending) return <main className="mx-auto max-w-5xl flex-1 p-8">Загрузка календаря…</main>; if (query.isError) return <main className="mx-auto max-w-5xl flex-1 p-8">Не удалось загрузить календарь.</main>; return <main className="mx-auto max-w-5xl flex-1 px-4 py-8"><h1 className="mb-6 text-2xl font-semibold">Календарь собеседований</h1>{query.data.length === 0 ? <Card className="p-8 text-center text-muted-foreground">Запланированных собеседований пока нет.</Card> : <div className="space-y-3">{query.data.map((item) => <Card key={item.applicationId} className="p-5"><div className="flex justify-between gap-3"><div><h2 className="font-semibold">{item.vacancyTitle}</h2><p className="text-sm text-muted-foreground">{item.employer}</p></div><time className="text-sm font-medium">{new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.scheduledAt))}</time></div>{item.comment ? <p className="mt-3 text-sm">{item.comment}</p> : null}</Card>)}</div>}</main>; }
-export default function CandidateCalendarPage() { return <AuthGuard requiredRole="CANDIDATE"><CalendarContent /></AuthGuard>; }
+import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+
+type Interview = {
+  applicationId: string;
+  vacancyTitle: string;
+  employer: string;
+  scheduledAt: string;
+  comment: string | null;
+};
+function CalendarContent() {
+  const user = authStore((s) => s.user?.id);
+  const query = useQuery({
+    queryKey: ["candidate", user, "calendar", "interviews"],
+    queryFn: async () =>
+      (await apiClient.get<Interview[]>("/candidate/calendar/interviews")).data,
+  });
+  return (
+    <main className="mx-auto w-full max-w-[85rem] flex-1 px-4 py-8 sm:px-6">
+      <ApplicationTabs active="calendar" />
+      <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+        Собеседования
+      </h1>
+      <p className="mt-2 mb-6 text-muted-foreground">
+        Здесь указана дата перехода на этап интервью. Время встречи уточните у
+        работодателя.
+      </p>
+      {query.isPending ? (
+        <Skeleton className="h-48" />
+      ) : query.isError ? (
+        <div role="alert">
+          Не удалось загрузить собеседования.{" "}
+          <Button onClick={() => void query.refetch()}>Повторить</Button>
+        </div>
+      ) : !query.data.length ? (
+        <p className="rounded-2xl border bg-card p-8 text-center">
+          Сейчас нет откликов на этапе интервью.
+        </p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {query.data.map((i) => (
+            <article
+              key={i.applicationId}
+              className="space-y-2 rounded-2xl border bg-card p-6 wrap-anywhere"
+            >
+              <time className="text-sm text-primary" dateTime={i.scheduledAt}>
+                {new Date(i.scheduledAt).toLocaleDateString("ru-RU", {
+                  dateStyle: "long",
+                })}
+              </time>
+              <h2 className="text-xl font-bold">
+                <Link
+                  className="hover:text-primary"
+                  href={"/candidate/applications/" + i.applicationId}
+                >
+                  {i.vacancyTitle}
+                </Link>
+              </h2>
+              <p>{i.employer}</p>
+              {i.comment && (
+                <p className="rounded-lg bg-muted p-3 whitespace-pre-line">
+                  {i.comment}
+                </p>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+    </main>
+  );
+}
+export default function Calendar() {
+  return (
+    <AuthGuard requiredRole="CANDIDATE">
+      <CalendarContent />
+    </AuthGuard>
+  );
+}

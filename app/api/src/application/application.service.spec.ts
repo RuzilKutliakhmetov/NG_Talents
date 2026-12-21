@@ -23,6 +23,35 @@ function notificationsMock() {
 
 describe('ApplicationService', () => {
   it.each([
+    ['review', ['VIEWED', 'IN_REVIEW']],
+    ['completed', ['REJECTED', 'WITHDRAWN', 'HIRED']],
+  ] as const)('filters and counts the same %s lane', async (stage, statuses) => {
+    const findMany = vi.fn(async (_query: { where: unknown }) => []);
+    const count = vi.fn(async () => 17);
+    const db = {
+      employerMember: { findUnique: async () => ({ memberRole: 'HR' }) },
+      application: { findMany, count },
+      $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+    };
+    const service = new ApplicationService(db as never, notificationsMock());
+    const result = await service.listEmployerApplications('u', UserRole.EMPLOYER, 'e', {
+      stage, vacancyId: 'v', search: 'Иван React', page: 2, limit: 8,
+      sort: 'appliedAt', direction: 'desc',
+    });
+    const query = findMany.mock.calls[0][0];
+    expect(query).toMatchObject({
+      skip: 8, take: 8,
+      where: {
+        vacancy: { employerId: 'e' }, vacancyId: 'v',
+        status: { in: statuses },
+        candidate: { candidateProfile: { isPublic: true, hideFromEmployers: false } },
+        AND: [expect.anything(), expect.anything()],
+      },
+    });
+    expect(count).toHaveBeenCalledWith({ where: query.where });
+    expect(result.pagination.totalPages).toBe(3);
+  });
+  it.each([
     [false, false],
     [true, true],
     [false, true],
@@ -35,6 +64,7 @@ describe('ApplicationService', () => {
         id: 'a',
         status: 'NEW',
         employerComment: 'internal',
+        conversation: { id: 'private-chat' },
         coverLetter: 'secret',
         resumeSnapshot: { summary: 'secret' },
         vacancy: { employerId: 'e' },
@@ -68,6 +98,8 @@ describe('ApplicationService', () => {
       expect(item).not.toHaveProperty('coverLetter');
       if (!isPublic || hideFromEmployers) {
         expect(item.hidden).toBe(true);
+        expect(item.allowedStatuses).toEqual([]);
+        expect(item.conversationId).toBeNull();
         expect(JSON.stringify(item)).not.toContain('Alice');
         await expect(
           service.getEmployerApplication(...args, 'a'),

@@ -176,6 +176,26 @@ export class VacancyService {
     return this.mapPublic(vacancy);
   }
 
+  async highlights() {
+    const where = { status: VacancyStatus.PUBLISHED };
+    const [items, totals] = await this.prisma.$transaction([
+      this.prisma.vacancy.findMany({
+        where,
+        orderBy: [{ publishedAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
+        take: 4,
+        select: {
+          id: true, title: true, locationCity: true, workFormat: true,
+          salaryMin: true, salaryMax: true, currency: true,
+          employer: { select: { shortName: true, legalName: true } },
+        },
+      }),
+      this.prisma.vacancy.groupBy({
+        by: ['employmentType'], where, _count: { _all: true },
+      }),
+    ]);
+    return { items, counts: Object.fromEntries(totals.map(row => [row.employmentType, row._count._all])) };
+  }
+
   async listPublic(query: VacancyQueryDto) {
     const where = this.publicWhere(query);
     const skip = (query.page - 1) * query.limit;

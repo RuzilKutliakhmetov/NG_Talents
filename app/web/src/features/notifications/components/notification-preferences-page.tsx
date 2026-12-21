@@ -10,7 +10,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { normalizeApiError } from "@/lib/api/api-error";
@@ -69,19 +68,20 @@ export function NotificationPreferencesPage() {
   };
 
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
+    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
       <div className="mb-5">
         <Link
           href="/notifications"
           className={buttonVariants({ variant: "ghost", size: "sm" })}
         >
-          <ArrowLeft aria-hidden="true" />
-          К уведомлениям
+          <ArrowLeft aria-hidden="true" />К уведомлениям
         </Link>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl">Настройки уведомлений</CardTitle>
+          <h1 className="text-3xl font-bold tracking-tight">
+            Настройки уведомлений
+          </h1>
           <CardDescription>
             Управляйте уведомлениями внутри приложения. Внешние каналы доставки
             пока недоступны.
@@ -109,13 +109,13 @@ export function NotificationPreferencesPage() {
               </Button>
             </div>
           ) : (
-            <ul className="divide-y">
+            <ul className="grid gap-3 md:grid-cols-2">
               {preferencesQuery.data.map((preference) => {
                 const label = preferenceLabels[preference.type];
                 return (
                   <li
                     key={`${preference.type}-${preference.channel}`}
-                    className="flex items-start justify-between gap-5 py-4 first:pt-0 last:pb-0"
+                    className="flex items-start justify-between gap-5 rounded-xl border p-4 transition-colors has-checked:border-primary/30 has-checked:bg-secondary/40"
                   >
                     <span className="min-w-0">
                       <span className="block font-medium">{label.title}</span>
@@ -128,7 +128,7 @@ export function NotificationPreferencesPage() {
                     </span>
                     <input
                       type="checkbox"
-                      className="mt-1 size-4 shrink-0 accent-primary"
+                      className="mt-1 size-5 shrink-0 accent-primary"
                       checked={preference.enabled}
                       disabled={updatePreference.isPending}
                       aria-label={`Уведомление: ${label.title}`}

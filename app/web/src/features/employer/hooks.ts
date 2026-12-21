@@ -93,9 +93,10 @@ export function useManagedVacancy(
 function useRefreshEmployerVacancies(employerId: string) {
   const queryClient = useQueryClient();
   return () =>
-    queryClient.invalidateQueries({
-      queryKey: ["employer", employerId, "vacancies"],
-    });
+    Promise.all([
+      queryClient.invalidateQueries({queryKey:["employer",employerId,"vacancies"]}),
+      queryClient.invalidateQueries({queryKey:["employer",employerId,"dashboard"]}),
+    ]);
 }
 
 export function useCreateManagedVacancy(employerId: string) {

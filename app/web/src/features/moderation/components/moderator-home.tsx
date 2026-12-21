@@ -8,8 +8,8 @@ import { cn } from "cn";
 
 export function ModeratorHome() {
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Обзор модерации</h1>
+    <main className="mx-auto w-full max-w-[85rem] flex-1 px-4 py-8 sm:px-6">
+      <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Обзор модерации</h1>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
         Здесь доступны проверка вакансии, решение по статусу и история
         модерации. Backend пока не предоставляет агрегаты для сводной

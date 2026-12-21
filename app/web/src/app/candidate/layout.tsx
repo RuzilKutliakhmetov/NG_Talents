@@ -9,7 +9,7 @@ export default function CandidateLayout({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen flex-col bg-muted/20">
+    <div data-workspace="candidate" className="flex min-h-screen flex-col bg-canvas">
       <CandidateNavigation />
       {children}
       <CandidateMessagesWidget />

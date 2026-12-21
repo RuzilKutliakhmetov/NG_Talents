@@ -5,14 +5,10 @@ import { ModeratorNavigation } from "@/features/moderation/components/moderator-
 
 const MODERATION_ROLES = ["ADMIN", "MODERATOR"] as const;
 
-export default function ModeratorLayout({
-  children,
-}: {
-  children: ReactNode;
-}) {
+export default function ModeratorLayout({ children }: { children: ReactNode }) {
   return (
     <AuthGuard allowedRoles={MODERATION_ROLES}>
-      <div className="flex min-h-screen flex-col bg-muted/20">
+      <div className="flex min-h-screen flex-col bg-muted/60">
         <ModeratorNavigation />
         {children}
       </div>

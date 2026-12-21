@@ -30,7 +30,9 @@ export function EmployerCompanyPage() {
   const [showExistingCompany, setShowExistingCompany] = useState(false);
 
   if (!userId) {
-    return <EmployerPageMessage message="Не удалось определить пользователя." />;
+    return (
+      <EmployerPageMessage message="Не удалось определить пользователя." />
+    );
   }
 
   if (employerId && companyQuery.isPending) {
@@ -58,7 +60,9 @@ export function EmployerCompanyPage() {
     return (
       <EmployerPageContainer title="Профиль компании">
         <Card className="p-6" role="alert">
-          <h2 className="text-lg font-semibold">Не удалось загрузить компанию</h2>
+          <h2 className="text-lg font-semibold">
+            Не удалось загрузить компанию
+          </h2>
           <p className="mt-2 text-sm text-muted-foreground">{description}</p>
           <div className="mt-5 flex flex-wrap gap-3">
             <Button onClick={() => void companyQuery.refetch()}>
@@ -94,33 +98,51 @@ export function EmployerCompanyPage() {
   if (company) {
     return (
       <EmployerPageContainer title="Профиль компании">
-        <Card className="mb-5 p-5 sm:p-6">
-          <div className="mb-6">
-            <h2 className="text-lg font-semibold">Данные компании</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Контактные и регистрационные сведения доступны в рамках API.
-            </p>
-            <p className="mt-2 break-all font-mono text-xs text-muted-foreground">
-              ID компании: {company.id}
-            </p>
-          </div>
-          <EmployerCompanyForm
-            key={company.id}
-            userId={userId}
-            company={company}
-          />
-        </Card>
-        <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
-          <div>
-            <h2 className="font-semibold">Перейти к вакансиям</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Создавайте предложения и отслеживайте их статусы.
-            </p>
-          </div>
-          <Button onClick={() => router.push("/employer/vacancies")}>
-            Управление вакансиями
-          </Button>
-        </Card>
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20.5rem]">
+          <Card className="rounded-2xl border p-5 shadow-none sm:p-6">
+            <div>
+              <h2 className="text-lg font-semibold">Данные компании</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Проверьте реквизиты и контактные данные организации.
+              </p>
+              <p className="mt-2 break-all font-mono text-xs text-muted-foreground">
+                ID компании: {company.id}
+              </p>
+            </div>
+            <EmployerCompanyForm
+              key={company.id}
+              userId={userId}
+              company={company}
+            />
+          </Card>
+          <aside className="grid gap-4 lg:sticky lg:top-5">
+            <Card className="gap-3 rounded-2xl border p-5 shadow-none">
+              <h2 className="text-xl font-bold wrap-anywhere">
+                {company.shortName || company.legalName}
+              </h2>
+              <Link className="text-primary hover:underline" href="/employer">
+                Обзор найма →
+              </Link>
+              <Link
+                className="text-primary hover:underline"
+                href="/employer/applications"
+              >
+                Кандидаты →
+              </Link>
+            </Card>
+            <Card className="gap-4 rounded-2xl border p-5 shadow-none">
+              <div>
+                <h2 className="font-semibold">Перейти к вакансиям</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Создавайте предложения и отслеживайте их статусы.
+                </p>
+              </div>
+              <Button onClick={() => router.push("/employer/vacancies")}>
+                Управление вакансиями
+              </Button>
+            </Card>
+          </aside>
+        </div>
       </EmployerPageContainer>
     );
   }
@@ -131,8 +153,8 @@ export function EmployerCompanyPage() {
         <div className="mb-6">
           <h2 className="text-lg font-semibold">Компания ещё не подключена</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Создайте профиль компании, чтобы управлять вакансиями. После создания
-            компания будет связана с вашей учётной записью на backend.
+            Создайте профиль компании, чтобы управлять вакансиями. После
+            создания компания будет связана с вашей учётной записью.
           </p>
         </div>
         <EmployerCompanyForm userId={userId} />
@@ -149,9 +171,8 @@ export function EmployerCompanyPage() {
           {showExistingCompany ? (
             <div className="mt-3 max-w-xl space-y-3">
               <p className="text-sm text-muted-foreground">
-                Backend не предоставляет поиск компаний текущего пользователя.
-                Если компания создана ранее, введите её UUID; сервер проверит
-                доступ при загрузке.
+                Введите идентификатор существующей компании. При открытии мы
+                проверим ваши права доступа.
               </p>
               <Label htmlFor="existing-employer-id">UUID компании</Label>
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -180,15 +201,20 @@ export function EmployerPageContainer({
   children: React.ReactNode;
 }) {
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+    <main className="mx-auto w-full max-w-[85rem] flex-1 px-4 py-8 sm:px-6 sm:py-10">
       <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm font-medium text-muted-foreground">
+          <p className="text-xs font-bold tracking-wider text-primary uppercase">
             Кабинет работодателя
           </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+            {title}
+          </h1>
         </div>
-        <Link href="/" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+        <Link
+          href="/"
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+        >
           На главную
         </Link>
       </header>

@@ -1,220 +1,424 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
 import Link from "next/link";
-
-import { Badge } from "@/components/ui/badge";
+import { Suspense } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { authStore } from "@/features/auth/store";
+import { useEmployerId } from "@/features/employer/company-id";
+import { getManagedVacancies } from "@/features/employer/api";
+import { formatApiError } from "@/features/employer/lib";
+import { formatPublishedDate } from "@/features/vacancies/lib";
+import { getEmployerApplications } from "../api";
+import { applicationKeys, useUpdateEmployerApplicationStatus } from "../hooks";
 import {
   APPLICATION_STATUSES,
   APPLICATION_STATUS_LABELS,
+  type EmployerApplication,
   type EmployerApplicationQuery,
-} from "@/features/applications/types";
-import { useEmployerApplications } from "@/features/applications/hooks";
-import { useEmployerId } from "@/features/employer/company-id";
-import { authStore } from "@/features/auth/store";
-import { formatApiError } from "@/features/employer/lib";
-import { formatPublishedDate } from "@/features/vacancies/lib";
-import { cn } from "cn";
-import { useShallow } from "zustand/react/shallow";
+  type EmployerStatus,
+} from "../types";
 
-const INITIAL_QUERY: EmployerApplicationQuery = {
-  page: 1,
-  limit: 20,
-  sort: "appliedAt",
-  direction: "desc",
-};
+const columns = [
+  { title: "Новые", filter: { status: "NEW" }, color: "bg-blue-600" },
+  {
+    title: "На рассмотрении",
+    filter: { stage: "review" },
+    color: "bg-violet-600",
+  },
+  {
+    title: "Интервью",
+    filter: { status: "INTERVIEW" },
+    color: "bg-orange-500",
+  },
+  { title: "Оффер", filter: { status: "OFFER" }, color: "bg-emerald-600" },
+] as const;
+const field =
+  "h-10 min-w-0 max-w-full rounded-lg border border-input bg-card px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring";
 
 export function EmployerApplicationsPage() {
-  const userId = authStore(useShallow((state) => state.user?.id));
+  const userId = authStore((s) => s.user?.id);
   const employerId = useEmployerId(userId);
-  const [query, setQuery] = useState(INITIAL_QUERY);
-  const [vacancyFilter, setVacancyFilter] = useState("");
-  const applicationsQuery = useEmployerApplications(employerId, query);
-
-  if (!employerId) {
+  if (!employerId)
     return (
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
-        <Card className="p-6">
-          <h1 className="text-xl font-semibold">Компания не подключена</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Подключите компанию, чтобы просматривать отклики на её вакансии.
-          </p>
-          <Link
-            href="/employer/company"
-            className={cn(buttonVariants(), "mt-4")}
-          >
-            Перейти к компании
-          </Link>
-        </Card>
+      <main className="p-8">
+        <h1 className="mb-4 text-xl font-bold">Компания не подключена</h1>
+        <Link className={buttonVariants()} href="/employer/company">
+          Подключить компанию
+        </Link>
       </main>
     );
-  }
-
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Отклики</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Здесь отображаются отклики только на вакансии подключённой компании.
-          </p>
-        </div>
-        <label className="flex items-center gap-2 text-sm">
-          Статус
+    <Suspense fallback={<Skeleton className="h-80" />}>
+      <Board key={employerId} employerId={employerId} />
+    </Suspense>
+  );
+}
+
+function Board({ employerId }: { employerId: string }) {
+  const params = useSearchParams();
+  const router = useRouter();
+  const view = params.get("view") || (params.has("status") ? "list" : "board");
+  const vacancyId = params.get("vacancyId") || undefined;
+  const search = params.get("search") || undefined;
+  const status = APPLICATION_STATUSES.find((s) => s === params.get("status"));
+  const active =
+    columns.find((c) => c.title === params.get("column")) ?? columns[0];
+  function change(key: string, value: string) {
+    const next = new URLSearchParams(params.toString());
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key === "view") next.delete("status");
+    router.replace("/employer/applications?" + next.toString(), {
+      scroll: false,
+    });
+  }
+  const vacancies = useInfiniteQuery({
+    queryKey: ["employer", employerId, "vacancies", "board-options"],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      getManagedVacancies(employerId, {
+        page: pageParam,
+        limit: 50,
+        sort: "createdAt",
+        direction: "desc",
+      }),
+    getNextPageParam: ({ meta }) =>
+      meta.page < meta.totalPages ? meta.page + 1 : undefined,
+  });
+  const options = vacancies.data?.pages.flatMap((p) => p.items) ?? [];
+  const filters = { vacancyId, search };
+  return (
+    <main className="mx-auto w-full max-w-[85rem] flex-1 space-y-6 px-4 py-8 sm:px-6">
+      <Link
+        href="/employer/vacancies"
+        className="text-xs font-bold tracking-wider text-primary uppercase"
+      >
+        ← Вакансии
+      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-4xl font-bold tracking-tight">Кандидаты</h1>
+        <div className="flex max-w-full flex-wrap gap-2">
           <select
-            className="h-10 rounded-md border border-input bg-background px-3"
-            value={query.status ?? ""}
-            onChange={(event) => {
-              const status = APPLICATION_STATUSES.find(
-                (item) => item === event.target.value,
-              );
-              setQuery((current) => ({ ...current, page: 1, status }));
-            }}
+            className={field + " w-80"}
+            aria-label="Вакансия"
+            value={vacancyId ?? ""}
+            onChange={(e) => change("vacancyId", e.target.value)}
           >
-            <option value="">Все статусы</option>
-            {APPLICATION_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {APPLICATION_STATUS_LABELS[status]}
+            <option value="">Все вакансии</option>
+            {vacancyId && !options.some((o) => o.id === vacancyId) && (
+              <option value={vacancyId}>Выбранная вакансия</option>
+            )}
+            {options.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.title}
               </option>
             ))}
           </select>
-        </label>
-      </header>
-      <form
-        className="mb-5 flex flex-col gap-2 sm:flex-row"
-        onSubmit={(event: FormEvent<HTMLFormElement>) => {
-          event.preventDefault();
-          setQuery((current) => ({
-            ...current,
-            page: 1,
-            vacancyId: vacancyFilter.trim() || undefined,
-          }));
-        }}
-      >
-        <label className="sr-only" htmlFor="employer-applications-vacancy">
-          Фильтр по UUID вакансии
-        </label>
-        <input
-          id="employer-applications-vacancy"
-          className="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm"
-          value={vacancyFilter}
-          onChange={(event) => setVacancyFilter(event.target.value)}
-          placeholder="Фильтр по UUID вакансии"
-          autoComplete="off"
-        />
-        <Button type="submit" variant="outline">
-          Фильтровать по вакансии
-        </Button>
-      </form>
-
-      {applicationsQuery.isPending ? (
-        <div className="space-y-4">
-          {Array.from({ length: 4 }, (_, index) => (
-            <Skeleton key={index} className="h-40 rounded-2xl" />
+          {vacancies.isError ? (
+            <Button variant="outline" onClick={() => void vacancies.refetch()}>
+              Повторить загрузку вакансий
+            </Button>
+          ) : (
+            vacancies.hasNextPage && (
+              <Button
+                variant="outline"
+                disabled={vacancies.isFetching}
+                onClick={() => void vacancies.fetchNextPage()}
+              >
+                Ещё вакансии
+              </Button>
+            )
+          )}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <form
+          className="flex max-w-full gap-2"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            change(
+              "search",
+              String(new FormData(e.currentTarget).get("q")).trim(),
+            );
+          }}
+        >
+          <input
+            key={search ?? ""}
+            className={field + " w-72"}
+            name="q"
+            maxLength={100}
+            defaultValue={search}
+            placeholder="Поиск по имени или навыку"
+            aria-label="Имя или навык"
+          />
+          <Button type="submit" variant="outline">
+            Найти
+          </Button>
+        </form>
+        {view === "list" && (
+          <select
+            className={field}
+            aria-label="Статус"
+            value={status ?? ""}
+            onChange={(e) => change("status", e.target.value)}
+          >
+            <option value="">Все статусы</option>
+            {APPLICATION_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {APPLICATION_STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        )}
+        {(search || vacancyId || status) && (
+          <Link
+            className="text-sm text-primary"
+            href={"/employer/applications?view=" + encodeURIComponent(view)}
+          >
+            Сбросить
+          </Link>
+        )}
+        <div className="flex flex-wrap gap-1 lg:ml-auto">
+          {[
+            ["board", "Воронка"],
+            ["list", "Список"],
+            ["completed", "Завершённые"],
+          ].map(([key, title]) => (
+            <Button
+              key={key}
+              size="sm"
+              aria-pressed={key === view}
+              variant={key === view ? "secondary" : "ghost"}
+              onClick={() => change("view", key)}
+            >
+              {title}
+            </Button>
           ))}
         </div>
-      ) : applicationsQuery.isError ? (
-        <Card className="p-6" role="alert">
-          <h2 className="text-lg font-semibold">Не удалось загрузить отклики</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {formatApiError(applicationsQuery.error)}
-          </p>
-          <Button
-            className="mt-4"
-            variant="outline"
-            onClick={() => void applicationsQuery.refetch()}
-          >
-            Повторить
-          </Button>
-        </Card>
-      ) : applicationsQuery.data.items.length === 0 ? (
-        <Card className="p-8 text-center">
-          <h2 className="text-lg font-semibold">Откликов пока нет</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Для выбранного фильтра откликов не найдено.
-          </p>
-        </Card>
+      </div>
+      {view === "list" || view === "completed" ? (
+        <Lane
+          employerId={employerId}
+          title={view === "list" ? "Все отклики" : "Завершённые"}
+          filters={{
+            ...filters,
+            ...(view === "list" ? { status } : { stage: "completed" }),
+          }}
+          list
+        />
       ) : (
         <>
-          <p className="mb-4 text-sm text-muted-foreground">
-            Всего: {applicationsQuery.data.pagination.total}
-          </p>
-          <div className="space-y-4">
-            {applicationsQuery.data.items.map((application) => (
-              <Card key={application.id} className="p-5 sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-lg font-semibold">
-                      {application.candidate.firstName}{" "}
-                      {application.candidate.lastName}
-                    </h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {application.candidate.email ?? "Контакт скрыт"}
-                    </p>
-                    <p className="mt-2 text-sm">
-                      Вакансия: {application.vacancy.title}
-                    </p>
-                  </div>
-                  <Badge variant="secondary">
-                    {APPLICATION_STATUS_LABELS[application.status]}
-                  </Badge>
-                </div>
-                <p className="mt-3 text-sm text-muted-foreground">
-                  Получен {formatPublishedDate(application.appliedAt) ?? "—"}
-                </p>
-                {application.hidden ? (
-                  <p className="mt-4 text-sm text-muted-foreground">Профиль скрыт кандидатом</p>
-                ) : (
-                  <Link
-                    href={`/employer/applications/${encodeURIComponent(application.id)}`}
-                    className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-4")}
-                  >
-                    Рассмотреть отклик
-                  </Link>
-                )}
-              </Card>
+          <select
+            aria-label="Этап воронки"
+            className={field + " w-full lg:hidden"}
+            value={active.title}
+            onChange={(e) => change("column", e.target.value)}
+          >
+            {columns.map((c) => (
+              <option key={c.title}>{c.title}</option>
+            ))}
+          </select>
+          <div className="grid gap-4 lg:grid-cols-4">
+            {columns.map((c) => (
+              <div
+                key={c.title}
+                className={c === active ? "min-w-0" : "hidden min-w-0 lg:block"}
+              >
+                <Lane
+                  employerId={employerId}
+                  title={c.title}
+                  color={c.color}
+                  filters={{ ...filters, ...c.filter }}
+                />
+              </div>
             ))}
           </div>
-          {applicationsQuery.data.pagination.totalPages > 1 ? (
-            <nav
-              aria-label="Страницы откликов"
-              className="mt-6 flex items-center justify-between border-t pt-4"
-            >
-              <p className="text-sm text-muted-foreground">
-                Страница {applicationsQuery.data.pagination.page} из{" "}
-                {applicationsQuery.data.pagination.totalPages}
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={query.page <= 1}
-                  onClick={() =>
-                    setQuery((current) => ({ ...current, page: current.page - 1 }))
-                  }
-                >
-                  Назад
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={
-                    query.page >= applicationsQuery.data.pagination.totalPages
-                  }
-                  onClick={() =>
-                    setQuery((current) => ({ ...current, page: current.page + 1 }))
-                  }
-                >
-                  Далее
-                </Button>
-              </div>
-            </nav>
-          ) : null}
         </>
       )}
     </main>
+  );
+}
+
+type Filters = Pick<
+  EmployerApplicationQuery,
+  "status" | "stage" | "search" | "vacancyId"
+>;
+function Lane({
+  employerId,
+  title,
+  filters,
+  color = "bg-primary",
+  list = false,
+}: {
+  employerId: string;
+  title: string;
+  filters: Filters;
+  color?: string;
+  list?: boolean;
+}) {
+  const query = useInfiniteQuery({
+    queryKey: [
+      ...applicationKeys.employerLists(employerId),
+      "infinite",
+      filters,
+      list,
+    ],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      getEmployerApplications(employerId, {
+        ...filters,
+        page: pageParam,
+        limit: list ? 20 : 8,
+        sort: "appliedAt",
+        direction: "desc",
+      }),
+    getNextPageParam: ({ pagination: p }) =>
+      p.page < p.totalPages ? p.page + 1 : undefined,
+    retry: false,
+  });
+  const total = query.data?.pages[0].pagination.total;
+  return (
+    <section className="min-h-64 space-y-3 rounded-2xl border bg-muted p-3 lg:min-h-[60vh]">
+      <h2 className="flex items-center gap-2 font-semibold">
+        <span className={"size-2 rounded-full " + color} />
+        {title}
+        <span className="ml-auto text-sm text-primary">{total}</span>
+      </h2>
+      {query.isPending && <Skeleton className="h-32 bg-card" />}
+      {query.data?.pages
+        .flatMap((p) => p.items)
+        .map((item) => (
+          <Applicant
+            key={item.id}
+            item={item}
+            employerId={employerId}
+            list={list}
+          />
+        ))}
+      {total === 0 && (
+        <p className="py-6 text-center text-sm text-muted-foreground">
+          Нет откликов
+        </p>
+      )}
+      {query.isError ? (
+        <div role="alert" className="text-sm">
+          {formatApiError(query.error)}{" "}
+          <Button
+            variant="outline"
+            onClick={() =>
+              void (query.isFetchNextPageError
+                ? query.fetchNextPage()
+                : query.refetch())
+            }
+          >
+            Повторить
+          </Button>
+        </div>
+      ) : (
+        query.hasNextPage && (
+          <Button
+            className="w-full"
+            variant="outline"
+            disabled={query.isFetching}
+            onClick={() => void query.fetchNextPage()}
+          >
+            Показать ещё
+          </Button>
+        )
+      )}
+    </section>
+  );
+}
+
+function Applicant({
+  item,
+  employerId,
+  list,
+}: {
+  item: EmployerApplication;
+  employerId: string;
+  list: boolean;
+}) {
+  const mutation = useUpdateEmployerApplicationStatus(employerId, item.id);
+  const client = useQueryClient();
+  async function move(status: EmployerStatus) {
+    if (!status || mutation.isPending) return;
+    if (
+      !window.confirm(
+        "Изменить статус на «" + APPLICATION_STATUS_LABELS[status] + "»?",
+      )
+    )
+      return;
+    try {
+      await mutation.mutateAsync({ status });
+      toast.success("Статус обновлён");
+    } catch (error) {
+      toast.error(formatApiError(error));
+      await client.invalidateQueries({
+        queryKey: applicationKeys.employerLists(employerId),
+      });
+    }
+  }
+  return (
+    <article className="space-y-2 rounded-xl border bg-card p-4 text-sm wrap-anywhere">
+      {item.hidden ? (
+        <strong>Профиль скрыт</strong>
+      ) : (
+        <Link
+          className="font-bold hover:text-primary"
+          href={"/employer/applications/" + item.id}
+        >
+          {item.candidate.firstName} {item.candidate.lastName}
+        </Link>
+      )}
+      {list && item.candidate.email && <p>{item.candidate.email}</p>}
+      <p className="text-muted-foreground">{item.vacancy.title}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="rounded-md bg-secondary px-2 py-1 text-secondary-foreground">
+          {APPLICATION_STATUS_LABELS[item.status]}
+        </span>
+        <time dateTime={item.appliedAt}>
+          {formatPublishedDate(item.appliedAt)}
+        </time>
+      </div>
+      {!item.hidden && (
+        <div className="flex items-center gap-2 border-t pt-2">
+          {item.allowedStatuses.length > 0 && (
+            <select
+              aria-label={
+                "Изменить статус — " +
+                item.candidate.firstName +
+                " " +
+                item.candidate.lastName
+              }
+              disabled={mutation.isPending}
+              className="h-8 min-w-0 rounded-md border bg-background px-1 text-xs"
+              value=""
+              onChange={(e) => void move(e.target.value as EmployerStatus)}
+            >
+              <option value="">Изменить этап</option>
+              {item.allowedStatuses.map((s) => (
+                <option key={s} value={s}>
+                  {APPLICATION_STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+          )}
+          {item.conversationId && (
+            <Link
+              className="ml-auto text-primary"
+              href={"/employer/messages/" + item.conversationId}
+            >
+              Чат
+            </Link>
+          )}
+        </div>
+      )}
+    </article>
   );
 }

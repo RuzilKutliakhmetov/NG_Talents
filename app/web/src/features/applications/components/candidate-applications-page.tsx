@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ApplicationTabs } from "./application-tabs";
 import Link from "next/link";
 import { toast } from "sonner";
 
@@ -29,7 +30,9 @@ const INITIAL_QUERY: CandidateApplicationQuery = {
   direction: "desc",
 };
 
-export function CandidateApplicationsPage({ invitationsOnly = false }: { invitationsOnly?: boolean } = {}) {
+export function CandidateApplicationsPage({
+  invitationsOnly = false,
+}: { invitationsOnly?: boolean } = {}) {
   const [query, setQuery] = useState<CandidateApplicationQuery>({
     ...INITIAL_QUERY,
     ...(invitationsOnly ? { status: "OFFER" as const } : {}),
@@ -37,39 +40,46 @@ export function CandidateApplicationsPage({ invitationsOnly = false }: { invitat
   const applicationsQuery = useCandidateApplications(query);
 
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+    <main className="mx-auto w-full max-w-[85rem] flex-1 px-4 py-8 sm:px-6">
+      <ApplicationTabs active={invitationsOnly ? "offers" : "applications"} />
       <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Мои отклики</h1>
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+            {invitationsOnly ? "Предложения работодателей" : "Мои отклики"}
+          </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Список загружается для текущего кандидата с сервера.
+            {invitationsOnly
+              ? "Здесь собраны отклики, по которым вам предложили работу."
+              : "Следите за этапами отбора и открывайте историю откликов."}
           </p>
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          Статус
-          <select
-            className="h-10 rounded-md border border-input bg-background px-3"
-            value={query.status ?? ""}
-            onChange={(event) => {
-              const value = event.target.value;
-              const status = APPLICATION_STATUSES.find(
-                (candidateStatus) => candidateStatus === value,
-              );
-              setQuery((current) => ({
-                ...current,
-                page: 1,
-                status,
-              }));
-            }}
-          >
-            <option value="">Все статусы</option>
-            {APPLICATION_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {APPLICATION_STATUS_LABELS[status]}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!invitationsOnly && (
+          <label className="flex items-center gap-2 text-sm">
+            Статус
+            <select
+              className="h-10 rounded-md border border-input bg-background px-3"
+              value={query.status ?? ""}
+              onChange={(event) => {
+                const value = event.target.value;
+                const status = APPLICATION_STATUSES.find(
+                  (candidateStatus) => candidateStatus === value,
+                );
+                setQuery((current) => ({
+                  ...current,
+                  page: 1,
+                  status,
+                }));
+              }}
+            >
+              <option value="">Все статусы</option>
+              {APPLICATION_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {APPLICATION_STATUS_LABELS[status]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </header>
 
       {applicationsQuery.isPending ? (
@@ -80,7 +90,9 @@ export function CandidateApplicationsPage({ invitationsOnly = false }: { invitat
         </div>
       ) : applicationsQuery.isError ? (
         <Card className="p-6" role="alert">
-          <h2 className="text-lg font-semibold">Не удалось загрузить отклики</h2>
+          <h2 className="text-lg font-semibold">
+            Не удалось загрузить отклики
+          </h2>
           <p className="mt-2 text-sm text-muted-foreground">
             {formatApiError(applicationsQuery.error)}
           </p>
@@ -94,14 +106,15 @@ export function CandidateApplicationsPage({ invitationsOnly = false }: { invitat
         </Card>
       ) : applicationsQuery.data.items.length === 0 ? (
         <Card className="p-8 text-center">
-          <h2 className="text-lg font-semibold">Откликов пока нет</h2>
+          <h2 className="text-lg font-semibold">
+            {invitationsOnly ? "Предложений пока нет" : "Откликов пока нет"}
+          </h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Найдите подходящую вакансию и отправьте первый отклик.
+            {invitationsOnly
+              ? "Проверьте другие этапы в разделе откликов."
+              : "Попробуйте изменить фильтр или выберите вакансию в каталоге."}
           </p>
-          <Link
-            href="/vacancies"
-            className={cn(buttonVariants(), "mt-5")}
-          >
+          <Link href="/vacancies" className={cn(buttonVariants(), "mt-5")}>
             Перейти в каталог
           </Link>
         </Card>
@@ -192,7 +205,7 @@ function CandidateApplicationCard({
   };
 
   return (
-    <Card className="p-5 sm:p-6">
+    <Card className="gap-1 rounded-2xl border p-5 shadow-none transition-colors hover:border-primary/40 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{application.vacancy.title}</h2>
@@ -203,8 +216,12 @@ function CandidateApplicationCard({
         </Badge>
       </div>
       <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
-        <span>Отклик отправлен {formatPublishedDate(application.appliedAt) ?? "—"}</span>
-        <span>Обновлён {formatPublishedDate(application.updatedAt) ?? "—"}</span>
+        <span>
+          Отклик отправлен {formatPublishedDate(application.appliedAt) ?? "—"}
+        </span>
+        <span>
+          Обновлён {formatPublishedDate(application.updatedAt) ?? "—"}
+        </span>
         {application.resume ? (
           <span>
             Профессия: {application.resume.desiredPosition || "Не указана"}

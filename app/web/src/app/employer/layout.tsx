@@ -7,7 +7,7 @@ import { EmployerMessagesWidget } from "@/features/messages/components/candidate
 export default function EmployerLayout({ children }: { children: ReactNode }) {
   return (
     <AuthGuard requiredRole="EMPLOYER">
-      <div className="flex min-h-screen flex-col bg-muted/20">
+      <div data-workspace="employer" className="flex min-h-screen flex-col bg-canvas">
         <EmployerNavigation />
         {children}
         <EmployerMessagesWidget />

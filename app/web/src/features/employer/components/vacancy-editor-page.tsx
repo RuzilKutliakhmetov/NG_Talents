@@ -28,11 +28,13 @@ export function VacancyEditorPage({ vacancyId }: VacancyEditorPageProps) {
 
   if (!employerId) {
     return (
-      <EmployerPageContainer title={vacancyId ? "Редактирование" : "Новая вакансия"}>
+      <EmployerPageContainer
+        title={vacancyId ? "Редактирование" : "Новая вакансия"}
+      >
         <Card className="p-6">
           <h2 className="font-semibold">Сначала подключите компанию</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Без UUID компании backend не принимает операции с вакансиями.
+            Чтобы создать вакансию, заполните данные организации.
           </p>
           <Button
             className="mt-4"
@@ -46,11 +48,7 @@ export function VacancyEditorPage({ vacancyId }: VacancyEditorPageProps) {
   }
 
   if (!vacancyId) {
-    return (
-      <EmployerPageContainer title="Новая вакансия">
-        <VacancyForm employerId={employerId} />
-      </EmployerPageContainer>
-    );
+    return <VacancyForm key={employerId} employerId={employerId} />;
   }
 
   if (vacancyQuery.isPending) {
@@ -105,9 +103,7 @@ export function VacancyEditorPage({ vacancyId }: VacancyEditorPageProps) {
         <Card className="p-6">
           <h2 className="font-semibold">Редактирование недоступно</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Backend отклоняет изменение вакансий в статусах «Опубликована» и
-            «Приостановлена». В интерфейсе нет автоматического закрытия вакансии,
-            поскольку это необратимо меняет её статус.
+            Опубликованные и приостановленные вакансии нельзя редактировать.
           </p>
           <Button
             className="mt-4"
@@ -122,12 +118,10 @@ export function VacancyEditorPage({ vacancyId }: VacancyEditorPageProps) {
   }
 
   return (
-    <EmployerPageContainer title="Редактирование вакансии">
-      <VacancyForm
-        key={vacancyQuery.data.id}
-        employerId={employerId}
-        vacancy={vacancyQuery.data}
-      />
-    </EmployerPageContainer>
+    <VacancyForm
+      key={employerId + vacancyQuery.data.id}
+      employerId={employerId}
+      vacancy={vacancyQuery.data}
+    />
   );
 }

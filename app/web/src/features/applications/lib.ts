@@ -2,10 +2,7 @@ import type { UserRole } from "@/types/api";
 
 import { roleRouteMap } from "@/features/auth/store";
 
-export function getLoginRedirectRoute(
-  role: UserRole,
-  search: string,
-): string {
+export function getLoginRedirectRoute(role: UserRole, search: string): string {
   const roleHome = roleRouteMap[role];
   if (role !== "CANDIDATE") return roleHome;
 
@@ -18,7 +15,12 @@ export function getLoginRedirectRoute(
     const target = new URL(returnTo, window.location.origin);
     if (
       target.origin === window.location.origin &&
-      /^\/vacancies\/[0-9a-f-]+$/i.test(target.pathname)
+      (/^\/vacancies\/[0-9a-f-]+(?:\/apply)?$/i.test(target.pathname) ||
+        [
+          "/candidate/resumes",
+          "/candidate/resumes/new",
+          "/candidate/applications",
+        ].includes(target.pathname))
     ) {
       return `${target.pathname}${target.search}${target.hash}`;
     }

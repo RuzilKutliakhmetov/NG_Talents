@@ -95,7 +95,11 @@ export class ApplicationService {
         code: 'VACANCY_NOT_FOUND',
         message: 'Vacancy not found',
       });
-    if (vacancy.status !== VacancyStatus.PUBLISHED)
+    if (
+      vacancy.status !== VacancyStatus.PUBLISHED ||
+      vacancy.closedAt ||
+      (vacancy.expiresAt && vacancy.expiresAt <= new Date())
+    )
       throw new BadRequestException({
         code: 'VACANCY_NOT_PUBLISHED',
         message: 'Only published vacancies can receive applications',
@@ -411,8 +415,49 @@ export class ApplicationService {
   ) {
     await this.assertEmployerAccess(userId, userRole, employerId);
 
-    const where = {
+    const terms = query.search?.trim().split(/\s+/).filter(Boolean) ?? [];
+    const where: Prisma.ApplicationWhereInput = {
       vacancy: { employerId },
+      ...(query.stage
+        ? {
+            status: {
+              in:
+                query.stage === 'review'
+                  ? [ApplicationStatus.VIEWED, ApplicationStatus.IN_REVIEW]
+                  : [
+                      ApplicationStatus.REJECTED,
+                      ApplicationStatus.WITHDRAWN,
+                      ApplicationStatus.HIRED,
+                    ],
+            },
+          }
+        : {}),
+      ...(terms.length
+        ? {
+            candidate: {
+              candidateProfile: { isPublic: true, hideFromEmployers: false },
+            },
+            AND: terms.map((term) => {
+              const contains = {
+                contains: term.replace(/[\\%_]/g, '\\$&'),
+                mode: 'insensitive' as const,
+              };
+              return {
+                OR: [
+                  { candidate: { firstName: contains } },
+                  { candidate: { lastName: contains } },
+                  {
+                    resume: {
+                      isPublic: true,
+                      status: 'PUBLISHED' as const,
+                      skills: { some: { name: contains } },
+                    },
+                  },
+                ],
+              };
+            }),
+          }
+        : {}),
       ...(query.vacancyId ? { vacancyId: query.vacancyId } : {}),
       ...(query.candidateId ? { candidateId: query.candidateId } : {}),
       ...(query.status ? { status: query.status } : {}),
@@ -425,6 +470,7 @@ export class ApplicationService {
           id: true,
           status: true,
           appliedAt: true,
+          conversation: { select: { id: true } },
           candidate: {
             select: {
               id: true,
@@ -449,7 +495,7 @@ export class ApplicationService {
             },
           },
         },
-        orderBy: { [query.sort]: query.direction },
+        orderBy: [{ [query.sort]: query.direction }, { id: 'asc' }],
         skip,
         take: query.limit,
       }),
@@ -457,22 +503,26 @@ export class ApplicationService {
     ]);
 
     return {
-      items: items.map(({ id, status, appliedAt, vacancy, candidate }) => {
-        const profile = candidate.candidateProfile;
-        const hidden = !profileVisible(profile);
-        return {
-          id,
-          status,
-          appliedAt,
-          vacancy,
-          hidden,
-          candidate: {
-            firstName: hidden ? 'Кандидат' : candidate.firstName,
-            lastName: hidden ? '' : candidate.lastName,
-            email: !hidden && profile?.showContacts ? candidate.email : null,
-          },
-        };
-      }),
+      items: items.map(
+        ({ id, status, appliedAt, vacancy, candidate, conversation }) => {
+          const profile = candidate.candidateProfile;
+          const hidden = !profileVisible(profile);
+          return {
+            id,
+            status,
+            appliedAt,
+            vacancy,
+            hidden,
+            allowedStatuses: hidden ? [] : employerTransitions[status],
+            conversationId: hidden ? null : (conversation?.id ?? null),
+            candidate: {
+              firstName: hidden ? 'Кандидат' : candidate.firstName,
+              lastName: hidden ? '' : candidate.lastName,
+              email: !hidden && profile?.showContacts ? candidate.email : null,
+            },
+          };
+        },
+      ),
       pagination: {
         page: query.page,
         limit: query.limit,
@@ -822,7 +872,7 @@ export class ApplicationService {
     });
   }
 
-  private async assertEmployerAccess(
+  async assertEmployerAccess(
     userId: string,
     userRole: UserRole,
     employerId: string,

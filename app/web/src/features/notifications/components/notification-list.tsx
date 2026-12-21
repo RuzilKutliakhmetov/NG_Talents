@@ -38,8 +38,10 @@ export function NotificationList({
       {items.map((notification) => (
         <li
           key={notification.id}
-          className={`flex gap-3 px-4 py-4 ${
-            notification.readAt ? "bg-background" : "bg-primary/[0.035]"
+          className={`flex gap-3 border-l-4 px-4 py-5 transition-colors hover:bg-muted/60 sm:px-6 ${
+            notification.readAt
+              ? "border-l-transparent bg-background"
+              : "border-l-primary bg-secondary/60"
           }`}
         >
           <button
@@ -51,7 +53,7 @@ export function NotificationList({
             <span className="flex items-start gap-2">
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2">
-                  <span className="truncate font-medium">
+                  <span className="line-clamp-2 font-semibold wrap-anywhere">
                     {notification.title}
                   </span>
                   {!notification.readAt ? (

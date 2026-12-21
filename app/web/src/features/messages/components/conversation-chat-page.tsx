@@ -384,7 +384,7 @@ export function ConversationChatPage({
 						: 'flex h-[calc(100vh-7rem)] shrink-0 flex-col gap-0 py-2 '
 				}
 			>
-				<CardHeader className='border-b p-2 pb-2!'>
+				<CardHeader className='border-b bg-card px-4 py-3 pb-3!'>
 					<div className='flex items-center gap-3'>
 						{embedded ? (
 							<Button
@@ -512,7 +512,7 @@ export function ConversationChatPage({
 							<Skeleton className='h-14 w-1/2 self-start' />
 						</div>
 					) : (
-						<ScrollArea.Root className='relative min-h-0 flex-1 overflow-hidden'>
+						<ScrollArea.Root className='relative min-h-0 flex-1 overflow-hidden bg-canvas'>
 							<ScrollArea.Viewport
 								ref={scrollContainerRef}
 								tabIndex={0}
@@ -565,7 +565,7 @@ export function ConversationChatPage({
 															className={`relative min-w-20 max-w-[85%] rounded-2xl px-4 pb-7 pt-3 sm:max-w-[70%] ${
 																ownMessage
 																	? 'rounded-br-md bg-primary text-primary-foreground'
-																	: 'rounded-bl-md bg-muted'
+																	: 'rounded-bl-md border bg-card text-card-foreground shadow-xs'
 															}`}
 														>
 															{!ownMessage && getSenderName(message) ? (
@@ -625,7 +625,7 @@ export function ConversationChatPage({
 																					download={attachment.originalName}
 																					aria-label={`Скачать ${attachment.originalName}`}
 																					title={`Скачать ${attachment.originalName}`}
-																					className='absolute bottom-2 right-2 inline-flex size-5 items-center justify-center rounded-full bg-background/90 text-[0px] shadow-md transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+																					className='absolute bottom-2 right-2 inline-flex size-8 items-center justify-center rounded-full bg-background/95 text-foreground text-[0px] shadow-md transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 																				>
 																					<Download
 																						className='size-3'
@@ -704,7 +704,7 @@ export function ConversationChatPage({
 						}}
 					>
 						{showTemplates && templatesOpen ? (
-							<div className='absolute bottom-full left-3 right-3 z-20 mb-2 rounded-lg border bg-background p-2 shadow-lg sm:max-w-sm'>
+							<div className='absolute bottom-full left-3 right-3 z-20 mb-2 rounded-xl border bg-popover p-3 shadow-xl sm:max-w-sm'>
 								<div className='max-h-48 overflow-y-auto'>
 									{[
 										...defaultMessageTemplates,
@@ -855,7 +855,7 @@ export function ConversationChatPage({
 							<textarea
 								ref={draftTextareaRef}
 								id='message-draft'
-								className='min-h-11 max-h-36 min-w-0 flex-1 resize-none rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50'
+								className='min-h-11 max-h-36 min-w-0 flex-1 resize-none rounded-xl border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50'
 								placeholder='Напишите сообщение…'
 								maxLength={5000}
 								rows={1}

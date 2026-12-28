@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { authStore } from "@/features/auth/store";
 import { useVacancyApplication } from "@/features/applications/hooks";
 import { apiClient } from "@/lib/api/client";
@@ -27,26 +28,12 @@ import {
 interface VacancyDetailsProps {
   vacancy: PublicVacancy;
   backHref: string;
+  management?: ReactNode;
 }
 
-function DetailSection({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className="space-y-2">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      <div className="text-base leading-7 text-muted-foreground">
-        {children}
-      </div>
-    </section>
-  );
-}
+import {DetailSection} from "./detail-section"
 
-export function VacancyDetails({ vacancy, backHref }: VacancyDetailsProps) {
+export function VacancyDetails({ vacancy, backHref, management }: VacancyDetailsProps) {
   const employerName =
     vacancy.employer?.shortName?.trim() || vacancy.employer?.legalName?.trim();
   const location = [
@@ -100,9 +87,10 @@ export function VacancyDetails({ vacancy, backHref }: VacancyDetailsProps) {
     enabled: candidate,
     retry: false,
   });
+  const [now] = useState(() => Date.now());
   const closed = Boolean(
     vacancy.closedAt ||
-    (vacancy.expiresAt && Date.parse(vacancy.expiresAt) <= Date.now()),
+    (vacancy.expiresAt && Date.parse(vacancy.expiresAt) <= now),
   );
   const tags = [
     getWorkFormatLabel(vacancy.workFormat),
@@ -120,7 +108,7 @@ export function VacancyDetails({ vacancy, backHref }: VacancyDetailsProps) {
         href={backHref}
         className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-blue-700 hover:underline dark:text-blue-300"
       >
-        <ArrowLeft aria-hidden className="size-4" /> К результатам поиска
+        <ArrowLeft aria-hidden className="size-4" /> {management ? "К списку вакансий" : "К результатам поиска"}
       </Link>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20.5rem]">
         <div className="min-w-0 space-y-5 wrap-anywhere">
@@ -153,6 +141,7 @@ export function VacancyDetails({ vacancy, backHref }: VacancyDetailsProps) {
                 </span>
               ))}
             </div>
+            {management ?? (
             <div className="flex flex-wrap items-center gap-3">
               {applied ? (
                 <Link
@@ -179,7 +168,7 @@ export function VacancyDetails({ vacancy, backHref }: VacancyDetailsProps) {
                 )
               )}
               <FavoriteVacancyToggle vacancyId={vacancy.id} />
-            </div>
+            </div>)}
           </Card>
           <Card className="gap-6 rounded-2xl border p-5 shadow-none empty:hidden sm:p-7">
             {vacancy.description?.trim() ? (

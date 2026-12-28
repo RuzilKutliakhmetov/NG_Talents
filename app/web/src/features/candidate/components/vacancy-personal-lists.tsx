@@ -16,6 +16,7 @@ type Row = {
   vacancy: {
     id: string;
     title: string;
+    available?: boolean;
     employer?: { shortName: string | null; legalName: string };
   };
 };
@@ -68,12 +69,18 @@ function PersonalList({ history = false }: { history?: boolean }) {
               className="flex flex-row flex-wrap items-center justify-between gap-3 rounded-2xl border p-5 shadow-none"
             >
               <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
-                <Link
-                  href={"/vacancies/" + v.id}
-                  className="text-lg font-bold hover:text-primary"
-                >
-                  {v.title}
-                </Link>
+                {v.available === false ? (
+                  <p className="font-semibold text-muted-foreground">
+                    Вакансия недоступна
+                  </p>
+                ) : (
+                  <Link
+                    href={"/vacancies/" + v.id}
+                    className="text-lg font-bold hover:text-primary"
+                  >
+                    {v.title}
+                  </Link>
+                )}
                 <p className="text-sm text-muted-foreground">
                   {v.employer?.shortName || v.employer?.legalName}
                 </p>

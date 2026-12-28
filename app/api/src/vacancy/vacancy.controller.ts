@@ -9,7 +9,16 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiQuery,
+  ApiTags,
+  ApiBadRequestResponse,
+  ApiUnauthorizedResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiConflictResponse,
+} from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
@@ -17,6 +26,7 @@ import { UserRole } from '../generated/prisma/client.js';
 import { VacancyService } from './vacancy.service.js';
 import {
   CreateVacancyDto,
+  SubmitVacancyDto,
   UpdateVacancyDto,
   VacancyQueryDto,
 } from './dto/index.js';
@@ -134,13 +144,27 @@ export class EmployerVacancyController {
   }
 
   @Post(':vacancyId/submit')
+  @ApiBadRequestResponse({
+    description: 'Неверный статус или ответ работодателя',
+  })
+  @ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
+  @ApiForbiddenResponse({ description: 'Недостаточно прав' })
+  @ApiNotFoundResponse({ description: 'Вакансия не найдена' })
+  @ApiConflictResponse({ description: 'Версия вакансии изменилась' })
   @Roles(UserRole.EMPLOYER, UserRole.ADMIN, UserRole.MODERATOR)
   submit(
     @CurrentUser() user: { sub: string; role: UserRole },
     @Param('employerId', ParseUUIDPipe) employerId: string,
     @Param('vacancyId', ParseUUIDPipe) vacancyId: string,
+    @Body() dto: SubmitVacancyDto = {},
   ) {
-    return this.service.submit(user.sub, user.role, employerId, vacancyId);
+    return this.service.submit(
+      user.sub,
+      user.role,
+      employerId,
+      vacancyId,
+      dto.employerReply,
+    );
   }
 
   @Post(':vacancyId/pause')

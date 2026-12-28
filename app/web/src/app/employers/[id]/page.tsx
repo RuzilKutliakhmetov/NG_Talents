@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CandidateNavigation } from "@/features/applications/components/candidate-navigation";
 import {
   formatSalary,
   getEmploymentLabel,
@@ -42,8 +41,7 @@ export default function PublicEmployerPage() {
   const company = query.data;
   const name = company?.shortName || company?.legalName;
   return (
-    <div data-workspace="candidate" className="min-h-dvh bg-canvas">
-      <CandidateNavigation />
+    <div data-workspace="candidate" className="flex-1 bg-canvas">
       <main className="mx-auto max-w-[85rem] space-y-6 px-4 py-8 sm:px-6">
         <Link
           className="text-sm text-primary hover:underline"

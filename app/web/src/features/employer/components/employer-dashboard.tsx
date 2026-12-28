@@ -20,6 +20,7 @@ const labels = {
   CLOSED: "Закрыта",
   REJECTED: "Отклонена",
   ARCHIVED: "В архиве",
+  UNPUBLISHED: "Снята с публикации",
 };
 type Metrics = { count: number; interviews: number; hours: number | null };
 type Overview = {
@@ -158,6 +159,8 @@ export function EmployerDashboard() {
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const query = useQuery({
     queryKey: ["employer", id, "dashboard", days, timeZone],
+    refetchOnWindowFocus: true,
+    refetchInterval: 30000,
     enabled: Boolean(id),
     queryFn: async () =>
       (
@@ -167,7 +170,7 @@ export function EmployerDashboard() {
         )
       ).data,
     retry: false,
-    refetchInterval: 60000,
+    staleTime: 0,
   });
   const data = query.data;
   return (

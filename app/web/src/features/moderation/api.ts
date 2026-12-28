@@ -1,11 +1,18 @@
 import { apiClient } from "@/lib/api/client";
+import type { QueueResult } from "./queue-state";
+export async function fetchWorkspaceQueue(
+  params: URLSearchParams,
+  signal: AbortSignal,
+) {
+  return (
+    await apiClient.get<QueueResult>("/moderation/vacancies", {
+      params,
+      signal,
+    })
+  ).data;
+}
 
-import type {
-  ModerationAuditPage,
-  ModerationQueueQuery,
-  ModeratedVacancy,
-  RejectVacancyInput,
-} from "./types";
+import type { ModerationAuditPage, ModerationQueueQuery } from "./types";
 import type { ManagedVacancyList } from "@/features/employer/types";
 
 export async function getModerationQueue(
@@ -14,35 +21,6 @@ export async function getModerationQueue(
   const { data } = await apiClient.get<ManagedVacancyList>(
     "/moderation/vacancies",
     { params: query },
-  );
-  return data;
-}
-
-export async function startVacancyModeration(
-  vacancyId: string,
-): Promise<ModeratedVacancy> {
-  const { data } = await apiClient.post<ModeratedVacancy>(
-    `/moderation/vacancies/${encodeURIComponent(vacancyId)}/start`,
-  );
-  return data;
-}
-
-export async function approveVacancy(
-  vacancyId: string,
-): Promise<ModeratedVacancy> {
-  const { data } = await apiClient.post<ModeratedVacancy>(
-    `/moderation/vacancies/${encodeURIComponent(vacancyId)}/approve`,
-  );
-  return data;
-}
-
-export async function rejectVacancy(
-  vacancyId: string,
-  input: RejectVacancyInput,
-): Promise<ModeratedVacancy> {
-  const { data } = await apiClient.post<ModeratedVacancy>(
-    `/moderation/vacancies/${encodeURIComponent(vacancyId)}/reject`,
-    input,
   );
   return data;
 }

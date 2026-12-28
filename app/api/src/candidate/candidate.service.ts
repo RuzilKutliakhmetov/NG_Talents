@@ -19,6 +19,16 @@ import { CreateSavedSearchDto } from './dto/saved-search.dto.js';
 
 import { profileInclude } from './profile-sections.js';
 
+const personalVacancy = {
+  id: true, title: true, status: true,
+  employer: { select: { id: true, legalName: true, shortName: true } },
+} as const;
+
+function personalRow<T extends { vacancy: { id: string; status: string } }>(item: T) {
+  if (item.vacancy.status === 'PUBLISHED') return item;
+  return { ...item, vacancy: { id: item.vacancy.id, title: 'Вакансия недоступна', available: false } };
+}
+
 @Injectable()
 export class CandidateService {
   constructor(private readonly prisma: PrismaService) {}
@@ -50,11 +60,12 @@ export class CandidateService {
   async deleteSavedSearch(userId: string, id: string) { const result = await this.prisma.subscription.deleteMany({ where: { id, userId } }); if (!result.count) throw new NotFoundException({ code: 'SAVED_SEARCH_NOT_FOUND', message: 'Saved search not found' }); return { removed: true }; }
 
   async listFavorites(userId: string) {
-    return this.prisma.favoriteVacancy.findMany({
-      where: { userId, vacancy: { status: 'PUBLISHED' } },
-      include: { vacancy: { include: { employer: { select: { id: true, legalName: true, shortName: true } } } } },
+    const items=await this.prisma.favoriteVacancy.findMany({
+      where: { userId },
+      include: { vacancy: {select:personalVacancy} },
       orderBy: { createdAt: 'desc' },
     });
+    return items.map(personalRow);
   }
 
   async addFavorite(userId: string, vacancyId: string) {
@@ -75,7 +86,8 @@ export class CandidateService {
   }
 
   async listVacancyHistory(userId: string) {
-    return this.prisma.vacancyView.findMany({ where: { userId }, include: { vacancy: { include: { employer: { select: { id: true, legalName: true, shortName: true } } } } }, orderBy: { lastViewedAt: 'desc' }, take: 100 });
+    const items=await this.prisma.vacancyView.findMany({ where: { userId }, include: { vacancy: {select:personalVacancy} }, orderBy: { lastViewedAt: 'desc' }, take: 100 });
+    return items.map(personalRow);
   }
 
   async removeVacancyHistory(userId: string, vacancyId: string) {

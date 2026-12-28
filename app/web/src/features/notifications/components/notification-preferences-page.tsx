@@ -24,6 +24,10 @@ const preferenceLabels: Record<
   NotificationType,
   { title: string; description: string }
 > = {
+  VACANCY_SUBMITTED: {
+    title: "Заявки на модерацию",
+    description: "Новые и повторные подачи вакансий на проверку.",
+  },
   NEW_APPLICATION: {
     title: "Новый отклик",
     description: "Когда кандидат откликается на вакансию.",
@@ -47,6 +51,10 @@ const preferenceLabels: Record<
   EMPLOYER_VERIFIED: {
     title: "Проверка работодателя",
     description: "Когда меняется результат проверки работодателя.",
+  },
+  VACANCY_SUBSCRIPTION: {
+    title: "Подписки на вакансии",
+    description: "Новые вакансии по сохранённым поискам.",
   },
   SYSTEM: {
     title: "Системные уведомления",

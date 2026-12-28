@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -20,8 +22,9 @@ const actionLabels: Partial<Record<VacancyStatusAction, string>> = {
 function availableActions(status: ManagedVacancy["status"]) {
   switch (status) {
     case "DRAFT":
-    case "REJECTED":
       return ["submit", "archive"] as const;
+    case "REJECTED":
+      return ["archive"] as const;
     case "PUBLISHED":
       return ["pause", "close"] as const;
     case "PAUSED":
@@ -61,9 +64,7 @@ export function VacancyActions({
     setPendingAction(action);
     try {
       const updated = await mutation.mutateAsync(action);
-      toast.success(
-        `Статус вакансии обновлён: ${updated.status}.`,
-      );
+      toast.success(`Статус вакансии обновлён: ${updated.status}.`);
     } catch (error) {
       toast.error(normalizeApiError(error).message);
     } finally {
@@ -73,17 +74,25 @@ export function VacancyActions({
 
   return (
     <>
+      {vacancy.status === "REJECTED" && (
+        <Link
+          className={buttonVariants({ size: "sm", variant: "secondary" })}
+          href={"/employer/vacancies/" + vacancy.id + "/edit"}
+        >
+          Ответить и отправить повторно
+        </Link>
+      )}
       {actions.map((action) => (
         <Button
           key={action}
           size="sm"
-          variant={action === "archive" || action === "close" ? "ghost" : "secondary"}
+          variant={
+            action === "archive" || action === "close" ? "ghost" : "secondary"
+          }
           disabled={mutation.isPending}
           onClick={() => void runAction(action)}
         >
-          {pendingAction === action
-            ? "Обновляем..."
-            : actionLabels[action]}
+          {pendingAction === action ? "Обновляем..." : actionLabels[action]}
         </Button>
       ))}
     </>

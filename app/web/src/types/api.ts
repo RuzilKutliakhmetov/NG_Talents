@@ -11,6 +11,7 @@ export type UserStatus = "ACTIVE" | "BLOCKED" | "DELETED";
 
 export interface ApiUser {
   id: string;
+  employerId: string | null;
   email: string;
   phone: string | null;
   firstName: string;
@@ -62,6 +63,7 @@ export type ApplicationStatus =
   | "WITHDRAWN";
 
 export type VacancyStatus =
+  | "UNPUBLISHED"
   | "DRAFT"
   | "PENDING_MODERATION"
   | "MODERATION"

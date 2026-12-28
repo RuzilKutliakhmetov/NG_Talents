@@ -36,7 +36,7 @@ export function VacancyDetailPage({
   const role = authStore((state) => state.user?.role);
   useEffect(() => {
     if (isValidId && role === "CANDIDATE") recordView.mutate(id);
-  }, [id, isValidId, role]);
+  }, [id, isValidId, role, recordView]);
   const backQuery = serializeVacancySearchParams(
     parseVacancySearchParams(searchParams),
   );

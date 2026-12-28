@@ -55,6 +55,7 @@ const vacancyStatusLabels: Record<VacancyStatus, string> = {
 	CLOSED: 'Закрыта',
 	REJECTED: 'Отклонена',
 	ARCHIVED: 'В архиве',
+	UNPUBLISHED: 'Снята с публикации',
 }
 
 const defaultMessageTemplates = [
@@ -468,7 +469,7 @@ export function ConversationChatPage({
 								</Badge>
 							</div>
 							<div className='flex shrink-0 items-center gap-1'>
-								<Link
+								{detail.vacancyStatus==='PUBLISHED'&&<Link
 									href={`/vacancies/${detail.vacancyId}`}
 									className={buttonVariants({ variant: 'outline', size: 'sm' })}
 									target='_blank'
@@ -476,7 +477,7 @@ export function ConversationChatPage({
 								>
 									<span className='hidden sm:inline'>Вакансия</span>
 									<ExternalLink aria-hidden='true' className='size-3' />
-								</Link>
+								</Link>}
 								<Link
 									href={applicationHref}
 									className={buttonVariants({ variant: 'outline', size: 'sm' })}

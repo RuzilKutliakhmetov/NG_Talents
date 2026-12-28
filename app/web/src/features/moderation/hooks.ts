@@ -1,15 +1,21 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { fetchWorkspaceQueue } from "./api";
+export function useWorkspaceQueue(params: URLSearchParams) {
+  const actor = authStore((s) => s.user?.id);
+  return useQuery({
+    queryKey: ["moderation", "workspace", actor, params.toString()],
+    enabled: !!actor,
+    queryFn: ({ signal }) => fetchWorkspaceQueue(params, signal),
+    retry: false,
+    refetchInterval: 30000,
+  });
+}
 
-import { employerKeys, getManagedVacancy } from "@/features/employer/api";
+import { authStore } from "@/features/auth/store";
+import { apiClient } from "@/lib/api/client";
 
-import {
-  approveVacancy,
-  getModerationQueue,
-  getVacancyModerationAudit,
-  rejectVacancy,
-  startVacancyModeration,
-} from "./api";
-import type { ModerationQueueQuery, RejectVacancyInput } from "./types";
+import { getModerationQueue, getVacancyModerationAudit } from "./api";
+import type { ModerationQueueQuery, ReviewVacancy } from "./types";
 
 const moderationKeys = {
   queue: (query: ModerationQueueQuery) =>
@@ -26,77 +32,27 @@ export function useModerationQueue(query: ModerationQueueQuery) {
   });
 }
 
-export function useModerationVacancy(
-  employerId: string,
-  vacancyId: string,
-) {
+export function useModerationVacancy(vacancyId: string) {
+  const actorId = authStore((s) => s.user?.id);
   return useQuery({
-    queryKey: employerKeys.vacancy(employerId, vacancyId),
-    queryFn: () => getManagedVacancy(employerId, vacancyId),
-    enabled: Boolean(employerId && vacancyId),
+    queryKey: ["moderation", "detail", actorId, vacancyId],
+    queryFn: async () =>
+      (
+        await apiClient.get<ReviewVacancy>(
+          "/moderation/vacancies/" + encodeURIComponent(vacancyId),
+        )
+      ).data,
+    refetchInterval: 30000,
+    enabled: Boolean(actorId && vacancyId),
     retry: false,
   });
 }
 
-export function useVacancyModerationAudit(
-  vacancyId: string,
-  enabled = true,
-) {
+export function useVacancyModerationAudit(vacancyId: string, enabled = true) {
   return useQuery({
     queryKey: moderationKeys.audit(vacancyId),
     queryFn: () => getVacancyModerationAudit(vacancyId),
     enabled: Boolean(vacancyId && enabled),
     retry: false,
-  });
-}
-
-function useModerationMutation(
-  employerId: string,
-  vacancyId: string,
-  mutationFn: (comment?: string) => Promise<Awaited<ReturnType<typeof getManagedVacancy>>>,
-) {
-  const queryClient = useQueryClient();
-  const detailKey = employerKeys.vacancy(employerId, vacancyId);
-
-  return useMutation({
-    mutationFn: (comment?: string) => mutationFn(comment),
-    onSuccess: async (vacancy) => {
-      queryClient.setQueryData(detailKey, vacancy);
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ["employer", employerId, "vacancies"],
-        }),
-        queryClient.invalidateQueries({
-          queryKey: ["moderation", "queue"],
-        }),
-        queryClient.invalidateQueries({
-          queryKey: moderationKeys.audit(vacancyId),
-        }),
-        queryClient.invalidateQueries({ queryKey: ["vacancies"] }),
-      ]);
-    },
-  });
-}
-
-export function useStartVacancyModeration(
-  employerId: string,
-  vacancyId: string,
-) {
-  return useModerationMutation(employerId, vacancyId, () =>
-    startVacancyModeration(vacancyId),
-  );
-}
-
-export function useApproveVacancy(employerId: string, vacancyId: string) {
-  return useModerationMutation(employerId, vacancyId, () =>
-    approveVacancy(vacancyId),
-  );
-}
-
-export function useRejectVacancy(employerId: string, vacancyId: string) {
-  return useModerationMutation(employerId, vacancyId, (comment) => {
-    if (!comment) throw new Error("Rejection comment is required.");
-    const input: RejectVacancyInput = { comment };
-    return rejectVacancy(vacancyId, input);
   });
 }

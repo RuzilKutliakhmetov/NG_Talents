@@ -12,24 +12,28 @@ import { getApiErrorStatus } from "@/lib/api/api-error";
 
 import { useEmployerId } from "../company-id";
 import { useManagedVacancy } from "../hooks";
-import { formatApiError } from "../lib";
+import { VacancyDetails } from "@/features/vacancies/components/vacancy-details";
+import { STATUS_LABELS, formatApiError, vacancyEditRestriction } from "../lib";
 import { EmployerPageContainer } from "./employer-company-page";
 import { VacancyForm } from "./vacancy-form";
+import {EmployerFeedback} from "./employer-feedback"
 
 interface VacancyEditorPageProps {
   vacancyId?: string;
+  preview?: boolean;
 }
 
-export function VacancyEditorPage({ vacancyId }: VacancyEditorPageProps) {
+export function VacancyEditorPage({ vacancyId, preview }: VacancyEditorPageProps) {
   const router = useRouter();
   const userId = authStore(useShallow((state) => state.user?.id));
   const employerId = useEmployerId(userId);
   const vacancyQuery = useManagedVacancy(employerId, vacancyId ?? "");
 
+  const title = preview ? "Просмотр вакансии" : "Редактирование вакансии";
   if (!employerId) {
     return (
       <EmployerPageContainer
-        title={vacancyId ? "Редактирование" : "Новая вакансия"}
+        title={vacancyId ? title : "Новая вакансия"}
       >
         <Card className="p-6">
           <h2 className="font-semibold">Сначала подключите компанию</h2>
@@ -53,7 +57,7 @@ export function VacancyEditorPage({ vacancyId }: VacancyEditorPageProps) {
 
   if (vacancyQuery.isPending) {
     return (
-      <EmployerPageContainer title="Редактирование вакансии">
+      <EmployerPageContainer title={title}>
         <Skeleton className="h-[700px] rounded-2xl" />
       </EmployerPageContainer>
     );
@@ -62,7 +66,7 @@ export function VacancyEditorPage({ vacancyId }: VacancyEditorPageProps) {
   if (vacancyQuery.isError) {
     const status = getApiErrorStatus(vacancyQuery.error);
     return (
-      <EmployerPageContainer title="Редактирование вакансии">
+      <EmployerPageContainer title={title}>
         <Card className="p-6" role="alert">
           <h2 className="font-semibold">
             {status === 404
@@ -94,26 +98,28 @@ export function VacancyEditorPage({ vacancyId }: VacancyEditorPageProps) {
     );
   }
 
-  if (
-    vacancyQuery.data.status === "PUBLISHED" ||
-    vacancyQuery.data.status === "PAUSED"
-  ) {
+  const restriction = vacancyEditRestriction(vacancyQuery.data.status);
+  if (preview || restriction) {
+    const vacancy = vacancyQuery.data;
     return (
-      <EmployerPageContainer title="Редактирование вакансии">
-        <Card className="p-6">
-          <h2 className="font-semibold">Редактирование недоступно</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Опубликованные и приостановленные вакансии нельзя редактировать.
-          </p>
-          <Button
-            className="mt-4"
-            variant="outline"
-            onClick={() => router.push("/employer/vacancies")}
-          >
-            К списку вакансий
-          </Button>
-        </Card>
-      </EmployerPageContainer>
+      <VacancyDetails
+        vacancy={vacancy}
+        backHref="/employer/vacancies"
+        management={
+          <div className="space-y-3 border-t pt-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="rounded-lg bg-secondary px-3 py-2 text-sm font-medium text-primary">{STATUS_LABELS[vacancy.status]}</span>
+              {!restriction && (
+                <Link className={buttonVariants()} href={"/employer/vacancies/" + vacancy.id + "/edit"}>
+                  Редактировать
+                </Link>
+              )}
+            </div>
+            {restriction && <p className="text-sm text-muted-foreground">{restriction}</p>}
+            <EmployerFeedback vacancy={vacancy}/>
+          </div>
+        }
+      />
     );
   }
 

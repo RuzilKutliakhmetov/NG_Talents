@@ -70,6 +70,7 @@ function CandidateApplicationForm({
   vacancyId: string;
   back: string;
 }) {
+  const [now] = useState(() => Date.now());
   const router = useRouter();
   const vacancyQuery = usePublicVacancy(vacancyId);
   const existingQuery = useVacancyApplication(vacancyId, true);
@@ -147,7 +148,7 @@ function CandidateApplicationForm({
   }
   if (
     vacancy.closedAt ||
-    (vacancy.expiresAt && Date.parse(vacancy.expiresAt) <= Date.now())
+    (vacancy.expiresAt && Date.parse(vacancy.expiresAt) <= now)
   )
     return (
       <p role="status" className="mt-6">

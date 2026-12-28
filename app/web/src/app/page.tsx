@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { CompactPanel } from "@/components/compact-panel";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -49,26 +48,12 @@ export default function Home() {
     queryKey: ["vacancies", "highlights"],
     queryFn: async () => (await apiClient.get<{ items: Job[]; counts: Record<string, number> }>("/vacancies/highlights")).data,
     enabled: !role,
-    staleTime: 60000,
+    staleTime: 0,
   });
   if (role) return <p role="status" className="p-8">Открываем кабинет…</p>;
   const jobs = feed.data?.items ?? [];
-  const create = "/register?returnTo=/candidate/resumes/new";
   return (
     <div data-workspace="candidate" className="bg-background text-foreground">
-      <header className="border-b">
-        <nav aria-label="Главное меню" className="mx-auto flex min-h-header max-w-[85rem] flex-wrap items-center gap-4 px-4 py-3 text-sm font-medium sm:px-6 lg:gap-8">
-          <Link href="/" className="flex items-center gap-2 text-xl font-bold"><span aria-hidden className="rounded-lg bg-primary p-1.5 text-sm text-white">NG</span>NG Talents</Link>
-          <CompactPanel menu label="Меню">
-          <Link className="text-primary" href="/vacancies">Вакансии</Link>
-          <Link href="/login?returnTo=/candidate/resumes">Моё резюме</Link>
-          <Link href="/login?returnTo=/candidate/applications">Отклики</Link>
-          <a href="#employers" className="text-blue-700 lg:ml-auto">Работодателям</a>
-          <Link href="/login">Войти</Link>
-          <Link href={create} className={buttonVariants()}>Создать резюме</Link>
-          </CompactPanel>
-        </nav>
-      </header>
       <main className="mx-auto max-w-[85rem] space-y-12 px-4 py-8 sm:px-6 lg:space-y-16">
         <section className="relative isolate grid items-center gap-8 overflow-hidden rounded-3xl bg-linear-to-br from-[#092c24] to-[#095e43] p-6 text-white sm:p-12 lg:grid-cols-[2.4fr_1fr]">
           <div aria-hidden className="absolute -top-20 right-0 -z-10 size-120 rounded-full border border-emerald-300/20 bg-radial from-emerald-500/20 to-transparent ring-48 ring-white/3 outline-1 outline-offset-80 outline-white/10" />

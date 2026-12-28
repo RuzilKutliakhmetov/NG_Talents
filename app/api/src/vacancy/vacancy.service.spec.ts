@@ -1,3 +1,5 @@
+import { checklist } from './dto/review-command.dto.js';
+const stamp = { requestId: 'req', roundId: 'round-id', version: 1 };
 import type { NotificationsService } from '../notifications/notifications.service.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -35,19 +37,113 @@ function notificationsMock() {
 }
 
 describe('VacancyService', () => {
+  it.each(Object.values(VacancyStatus))(
+    'rejects disallowed actions from %s',
+    async (status) => {
+      const prisma = moderationTransactionMock(status, VacancyStatus.DRAFT);
+      const svc = new VacancyService(prisma as never, notificationsMock());
+      const employer = [
+        'owner',
+        UserRole.EMPLOYER,
+        'company',
+        'vacancy-id',
+      ] as const;
+      const reviewer = ['staff', UserRole.MODERATOR, 'vacancy-id'] as const;
+      const matrix: [VacancyStatus[], () => Promise<unknown>][] = [
+        [['DRAFT', 'REJECTED'], () => svc.submit(...employer)],
+        [['PUBLISHED'], () => svc.pause(...employer)],
+        [['PAUSED'], () => svc.resume(...employer)],
+        [['PUBLISHED', 'PAUSED'], () => svc.close(...employer)],
+        [['CLOSED'], () => svc.archive(...employer)],
+        [['PENDING_MODERATION'], () => svc.startModeration(...reviewer, stamp)],
+        [['MODERATION'], () => svc.approve(...reviewer, stamp)],
+        [
+          ['MODERATION'],
+          () =>
+            svc.reject(...reviewer, {
+              ...stamp,
+              reasons: ['OTHER'],
+              comment: 'Reason',
+            }),
+        ],
+      ];
+      for (const [allowed, run] of matrix) {
+        if (!allowed.includes(status))
+          await expect(run()).rejects.toMatchObject({
+            response: {
+              code: expect.stringMatching(
+                /^(VACANCY_INVALID_STATUS_TRANSITION|MODERATION_CONFLICT)$/,
+              ),
+            },
+          });
+      }
+      expect(prisma.tx.vacancy.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    VacancyStatus.PENDING_MODERATION,
+    VacancyStatus.MODERATION,
+    VacancyStatus.PUBLISHED,
+    VacancyStatus.PAUSED,
+    VacancyStatus.CLOSED,
+    VacancyStatus.ARCHIVED,
+    VacancyStatus.UNPUBLISHED,
+  ])('blocks employer edits before any writes in %s', async (status) => {
+    const prisma = {
+      employerMember: employerMemberMock(),
+      vacancy: { findFirst: vi.fn().mockResolvedValue({ status }) },
+      $transaction: vi.fn(),
+    };
+    const service = new VacancyService(prisma as never, notificationsMock());
+    await expect(
+      service.update('user', UserRole.EMPLOYER, 'company', 'vacancy', {
+        title: 'Updated title',
+        requirementsList: [],
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'VACANCY_EDIT_NOT_ALLOWED' },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   function moderationTransactionMock(
     current: VacancyStatus,
     next: VacancyStatus,
   ) {
     const tx = {
+      $queryRaw: vi.fn(),
+      moderationIssue: { count: vi.fn().mockResolvedValue(0) },
+      user: { findMany: vi.fn().mockResolvedValue([{id:'moderator-id'}]) },
       subscription: { findMany: vi.fn().mockResolvedValue([]) },
       vacancy: {
         findUnique: vi
           .fn()
           .mockResolvedValue({ id: 'vacancy-id', status: current }),
-        update: vi.fn().mockResolvedValue({ id: 'vacancy-id', status: next }),
+        update: vi.fn().mockResolvedValue({
+          id: 'vacancy-id',
+          status: next,
+          requirements: [],
+          certifications: [],
+        }),
+      },
+      moderationRound: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValue({
+            id: 'round-id',
+            number: 1,
+            version: 1,
+            assignedToId: current === 'MODERATION' ? 'moderator-id' : null,
+            leaseUntil: new Date(Date.now() + 60000),
+            answers: [...checklist],
+            checklistVersion: 1,
+          }),
+        create: vi.fn().mockResolvedValue({ id: 'round-id' }),
+        update: vi.fn(),
       },
       vacancyModerationAudit: {
+        findUnique: vi.fn(),
         create: vi.fn().mockResolvedValue({ id: 'audit-id' }),
       },
     };
@@ -146,7 +242,6 @@ describe('VacancyService', () => {
   });
 
   it.each([
-    [VacancyStatus.DRAFT, VacancyStatus.PENDING_MODERATION],
     [VacancyStatus.PUBLISHED, VacancyStatus.PAUSED],
     [VacancyStatus.PAUSED, VacancyStatus.PUBLISHED],
     [VacancyStatus.PAUSED, VacancyStatus.CLOSED],
@@ -163,15 +258,13 @@ describe('VacancyService', () => {
     };
     const service = new VacancyService(prisma as never, notificationsMock());
     const method =
-      next === VacancyStatus.PENDING_MODERATION
-        ? 'submit'
-        : next === VacancyStatus.PAUSED
-          ? 'pause'
-          : next === VacancyStatus.PUBLISHED
-            ? 'resume'
-            : next === VacancyStatus.CLOSED
-              ? 'close'
-              : 'archive';
+      next === VacancyStatus.PAUSED
+        ? 'pause'
+        : next === VacancyStatus.PUBLISHED
+          ? 'resume'
+          : next === VacancyStatus.CLOSED
+            ? 'close'
+            : 'archive';
     const result = await service[method](
       'user-id',
       UserRole.EMPLOYER,
@@ -199,6 +292,7 @@ describe('VacancyService', () => {
   });
 
   it.each([
+    [VacancyStatus.DRAFT, VacancyStatus.PENDING_MODERATION],
     [VacancyStatus.PENDING_MODERATION, VacancyStatus.MODERATION],
     [VacancyStatus.MODERATION, VacancyStatus.PUBLISHED],
     [VacancyStatus.MODERATION, VacancyStatus.REJECTED],
@@ -212,12 +306,14 @@ describe('VacancyService', () => {
             'moderator-id',
             UserRole.MODERATOR,
             'vacancy-id',
+            stamp,
           )
         : next === VacancyStatus.PUBLISHED
           ? await service.approve(
               'moderator-id',
               UserRole.MODERATOR,
               'vacancy-id',
+              stamp,
             )
           : next === VacancyStatus.REJECTED
             ? await service.reject(
@@ -225,6 +321,8 @@ describe('VacancyService', () => {
                 UserRole.MODERATOR,
                 'vacancy-id',
                 {
+                  ...stamp,
+                  reasons: ['OTHER'],
                   comment: 'Не хватает документов',
                 },
               )
@@ -234,7 +332,7 @@ describe('VacancyService', () => {
                 'employer-id',
                 'vacancy-id',
               );
-    expect(result).toEqual({ id: 'vacancy-id', status: next });
+    expect(result).toMatchObject({ id: 'vacancy-id', status: next });
     const expectedAction =
       next === VacancyStatus.MODERATION
         ? VacancyModerationAction.START_MODERATION
@@ -242,17 +340,34 @@ describe('VacancyService', () => {
           ? VacancyModerationAction.APPROVE
           : next === VacancyStatus.REJECTED
             ? VacancyModerationAction.REJECT
-            : VacancyModerationAction.RESUBMIT;
+            : current === VacancyStatus.DRAFT
+              ? VacancyModerationAction.SUBMIT
+              : VacancyModerationAction.RESUBMIT;
     expect(prisma.tx.vacancyModerationAudit.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         actorId:
-          expectedAction === VacancyModerationAction.RESUBMIT
+          next === VacancyStatus.PENDING_MODERATION
             ? 'user-id'
             : 'moderator-id',
         action: expectedAction,
+        roundId: 'round-id',
         fromStatus: current,
         toStatus: next,
       }),
+    });
+  });
+
+  it.each([
+    VacancyStatus.PENDING_MODERATION,
+    VacancyStatus.MODERATION,
+    VacancyStatus.UNPUBLISHED,
+  ])('cannot archive %s through DELETE', async (status) => {
+    const prisma = moderationTransactionMock(status, VacancyStatus.ARCHIVED);
+    const service = new VacancyService(prisma as never, notificationsMock());
+    await expect(
+      service.remove('user', UserRole.EMPLOYER, 'company', 'vacancy-id'),
+    ).rejects.toMatchObject({
+      response: { code: 'VACANCY_INVALID_STATUS_TRANSITION' },
     });
   });
 
@@ -270,7 +385,12 @@ describe('VacancyService', () => {
     const notifications = notificationsMock();
     const service = new VacancyService(prisma as never, notifications);
 
-    await service.approve('moderator-id', UserRole.MODERATOR, 'vacancy-id');
+    await service.approve(
+      'moderator-id',
+      UserRole.MODERATOR,
+      'vacancy-id',
+      stamp,
+    );
 
     expect(notifications.enqueue).toHaveBeenCalledWith(
       prisma.tx,
@@ -297,6 +417,8 @@ describe('VacancyService', () => {
     const service = new VacancyService(prisma as never, notifications);
 
     await service.reject('moderator-id', UserRole.MODERATOR, 'vacancy-id', {
+      ...stamp,
+      reasons: ['OTHER'],
       comment: 'Добавьте документы',
     });
 
@@ -306,6 +428,9 @@ describe('VacancyService', () => {
         eventKey: 'vacancy-moderation:audit-id',
         userIds: ['employer-user-1'],
         type: NotificationType.VACANCY_REJECTED,
+        data: expect.objectContaining({
+          href: '/employer/vacancies/vacancy-id/edit',
+        }),
         message: expect.stringContaining('Добавьте документы'),
       }),
     );
@@ -322,7 +447,7 @@ describe('VacancyService', () => {
     const service = new VacancyService(prisma as never, notificationsMock());
 
     await expect(
-      service.approve('moderator-id', UserRole.MODERATOR, 'vacancy-id'),
+      service.approve('moderator-id', UserRole.MODERATOR, 'vacancy-id', stamp),
     ).rejects.toThrow('audit unavailable');
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
@@ -403,6 +528,7 @@ describe('VacancyService', () => {
             in: [VacancyStatus.PENDING_MODERATION, VacancyStatus.MODERATION],
           },
           OR: [
+            { id: { contains: 'оператор', mode: 'insensitive' } },
             { title: { contains: 'оператор', mode: 'insensitive' } },
             {
               employer: {

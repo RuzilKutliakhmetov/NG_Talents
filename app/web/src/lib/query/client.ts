@@ -8,11 +8,20 @@ export const queryClient: QueryClient = new QueryClient({
       const { code } = normalizeApiError(error);
       if (code === "APPLICATION_STATUS_CONFLICT") {
         await queryClient.invalidateQueries({ queryKey: ["applications"] });
-      } else if (code === "VACANCY_STATUS_CONFLICT") {
+      } else if (
+        code === "VACANCY_STATUS_CONFLICT" ||
+        code === "VACANCY_NOT_PUBLISHED" ||
+        code === "VACANCY_NOT_FOUND"
+      ) {
         await Promise.all(
-          ["moderation", "employer", "vacancies"].map((key) =>
-            queryClient.invalidateQueries({ queryKey: [key] }),
-          ),
+          [
+            "moderation",
+            "employer",
+            "vacancies",
+            "public-employer",
+            "candidate",
+            "applications",
+          ].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
         );
       }
     },
@@ -29,3 +38,19 @@ export const queryClient: QueryClient = new QueryClient({
     },
   },
 });
+
+// Other sessions can withdraw a publication while this page is open.
+const publicationRefresh = {
+  staleTime: 0,
+  refetchOnWindowFocus: true,
+  refetchInterval: 30000,
+};
+for (const key of [
+  ["vacancies"],
+  ["public-employer"],
+  ["applications", "candidate"],
+  ["candidate", "favorites"],
+  ["candidate", "history"],
+]) {
+  queryClient.setQueryDefaults(key, { ...publicationRefresh, gcTime: 0 });
+}

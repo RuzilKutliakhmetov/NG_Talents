@@ -1,14 +1,33 @@
 import {
+  RoundDto,
+  ReviewCommand,
+  ReasonDto,
+  ReassignDto,
+  PublishedDecision,
+  ChecklistDto,
+  NoteDto,
+  QuoteDto,
+  ResolveDto,
+  checklist,
+  reasons,
+} from './dto/review-command.dto.js';
+import {
   Body,
   Controller,
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBadRequestResponse,
+  ApiUnauthorizedResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiConflictResponse,
   ApiOkResponse,
   ApiQuery,
   ApiTags,
@@ -20,48 +39,201 @@ import {
   ModerationAuditPageResponseDto,
   ModerationAuditQueryDto,
   ModerationQueueQueryDto,
-  RejectVacancyDto,
 } from './dto/index.js';
 import { VacancyService } from './vacancy.service.js';
+import { ModerationReadService } from './moderation-read.service.js';
 
 @ApiTags('Vacancy moderation')
 @ApiBearerAuth()
+@ApiBadRequestResponse({
+  description: 'Некорректный запрос или переход статуса',
+})
+@ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
+@ApiForbiddenResponse({ description: 'Нет прав на модерацию' })
+@ApiNotFoundResponse({ description: 'Вакансия не найдена' })
+@ApiConflictResponse({
+  description: 'Вакансия изменилась или отсутствует активный раунд',
+})
 @Controller('moderation/vacancies')
 @Roles(UserRole.ADMIN, UserRole.MODERATOR)
 export class ModerationController {
-  constructor(private readonly service: VacancyService) {}
+  constructor(
+    private readonly service: VacancyService,
+    private readonly reads: ModerationReadService,
+  ) {}
+
+  @Get('capabilities')
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      properties: {
+        workspace: { type: 'boolean' },
+        decisions: { type: 'boolean' },
+      },
+    },
+  })
+  capabilities() {
+    return {
+      workspace: process.env.MODERATION_WORKSPACE_ENABLED === 'true',
+      decisions: process.env.MODERATION_DECISIONS_ENABLED === 'true',
+    };
+  }
 
   @Get()
-  @ApiQuery({
-    name: 'status',
-    required: false,
-    enum: ['PENDING_MODERATION', 'MODERATION'],
-  })
-  @ApiQuery({ name: 'search', required: false, maxLength: 200 })
-  @ApiQuery({ name: 'page', required: false, type: Number, minimum: 1 })
-  @ApiQuery({ name: 'limit', required: false, type: Number, maximum: 50 })
-  list(@Query() query: ModerationQueueQueryDto) {
+  list(
+    @Query() query: ModerationQueueQueryDto,
+    @CurrentUser() user: { sub: string },
+  ) {
+    if (
+      query.scope ||
+      query.group ||
+      query.from ||
+      query.to ||
+      query.direction ||
+      query.employerId ||
+      query.locationRegion ||
+      query.employmentType ||
+      (query.status &&
+        !['MODERATION', 'PENDING_MODERATION'].includes(query.status))
+    ) {
+      return this.reads.list(query, user.sub);
+    }
     return this.service.listModerationQueue(query);
   }
 
-  @Post(':vacancyId/start') start(
-    @CurrentUser() user: { sub: string; role: UserRole },
-    @Param('vacancyId', ParseUUIDPipe) vacancyId: string,
-  ) {
-    return this.service.startModeration(user.sub, user.role, vacancyId);
+  @Get('rules') rules() {
+    return { checklist, reasons, leaseMinutes: 30 };
   }
-  @Post(':vacancyId/approve') approve(
+  @Post(':vacancyId/start')
+  start(
     @CurrentUser() user: { sub: string; role: UserRole },
-    @Param('vacancyId', ParseUUIDPipe) vacancyId: string,
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewCommand,
   ) {
-    return this.service.approve(user.sub, user.role, vacancyId);
+    return this.service.review(
+      user.sub,
+      user.role,
+      id,
+      'START_MODERATION',
+      dto,
+    );
   }
-  @Post(':vacancyId/reject') reject(
+  @Post(':vacancyId/approve')
+  approve(
     @CurrentUser() user: { sub: string; role: UserRole },
-    @Param('vacancyId', ParseUUIDPipe) vacancyId: string,
-    @Body() dto: RejectVacancyDto,
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewCommand,
   ) {
-    return this.service.reject(user.sub, user.role, vacancyId, dto);
+    return this.service.review(user.sub, user.role, id, 'APPROVE', dto);
+  }
+  @Post(':vacancyId/reject')
+  reject(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: ReasonDto,
+  ) {
+    return this.service.review(user.sub, user.role, id, 'REJECT', dto);
+  }
+  @Post(':vacancyId/return-for-revision')
+  returnForRevision(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: ReasonDto,
+  ) {
+    return this.service.review(
+      user.sub,
+      user.role,
+      id,
+      'RETURN_FOR_REVISION',
+      dto,
+    );
+  }
+  @Post(':vacancyId/request-correction')
+  requestCorrection(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: PublishedDecision,
+  ) {
+    return this.service.review(
+      user.sub,
+      user.role,
+      id,
+      'RETURN_FOR_REVISION',
+      dto,
+    );
+  }
+  @Post(':vacancyId/unpublish')
+  unpublish(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: PublishedDecision,
+  ) {
+    return this.service.review(user.sub, user.role, id, 'UNPUBLISH', dto);
+  }
+  @Post(':vacancyId/release')
+  release(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewCommand,
+  ) {
+    return this.service.review(user.sub, user.role, id, 'RELEASE', dto);
+  }
+  @Post(':vacancyId/reassign')
+  @Roles(UserRole.ADMIN)
+  reassign(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: ReassignDto,
+  ) {
+    return this.service.review(user.sub, user.role, id, 'REASSIGN', dto);
+  }
+  @Post(':vacancyId/renew')
+  renew(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: RoundDto,
+  ) {
+    return this.service.editReview(user.sub, id, { op: 'renew', data: dto });
+  }
+  @Patch(':vacancyId/checklist')
+  checklist(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: ChecklistDto,
+  ) {
+    return this.service.editReview(user.sub, id, {
+      op: 'checklist',
+      data: dto,
+    });
+  }
+  @Patch(':vacancyId/note')
+  note(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: NoteDto,
+  ) {
+    return this.service.editReview(user.sub, id, { op: 'note', data: dto });
+  }
+  @Post(':vacancyId/quote')
+  quote(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Body() dto: QuoteDto,
+  ) {
+    return this.service.editReview(user.sub, id, { op: 'quote', data: dto });
+  }
+  @Patch(':vacancyId/issues/:issueId')
+  resolve(
+    @CurrentUser() user: { sub: string; role: UserRole },
+    @Param('vacancyId', ParseUUIDPipe) id: string,
+    @Param('issueId', ParseUUIDPipe) issueId: string,
+    @Body() dto: ResolveDto,
+  ) {
+    return this.service.editReview(user.sub, id, {
+      op: 'resolve',
+      data: dto,
+      issueId,
+    });
   }
 
   @Get(':vacancyId/audit')

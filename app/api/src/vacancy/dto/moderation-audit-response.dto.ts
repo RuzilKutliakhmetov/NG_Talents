@@ -11,6 +11,7 @@ export class ModerationAuditActorDto {
 }
 
 export class VacancyModerationAuditResponseDto {
+  @ApiPropertyOptional({ type: String, nullable:true }) roundId!: string | null;
   @ApiProperty() id!: string;
   @ApiProperty({ enum: VacancyModerationAction })
   action!: VacancyModerationAction;

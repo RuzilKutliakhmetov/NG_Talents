@@ -21,12 +21,18 @@ export class HttpExceptionFilter implements ExceptionFilter {
         : {};
     response.status(status).json({
       statusCode: status,
+      ...(status === 409 &&
+      (data.code === 'MODERATION_CONFLICT' || data.code === 'NOTE_CONFLICT')
+        ? { current: data.current }
+        : {}),
       code:
         data.code ?? (status === 400 ? 'VALIDATION_ERROR' : 'INTERNAL_ERROR'),
       message:
         data.message ??
         (status === 500
-          ? 'Internal server error'
+          ? process.env.NODE_ENV === 'production' || !(exception instanceof Error)
+            ? 'Internal server error'
+            : exception.message
           : exception instanceof Error
             ? exception.message
             : 'Error'),

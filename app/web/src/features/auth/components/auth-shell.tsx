@@ -19,7 +19,7 @@ export function AuthShell({ title, description, children }: AuthShellProps) {
   return (
     <main
       data-workspace="candidate"
-      className="grid min-h-dvh bg-canvas lg:grid-cols-2"
+      className="grid flex-1 bg-canvas lg:grid-cols-2"
     >
       <section className="flex flex-col justify-between gap-6 bg-linear-to-br from-[#092c24] to-[#095e43] p-6 text-white sm:p-10 lg:p-16">
         <Link

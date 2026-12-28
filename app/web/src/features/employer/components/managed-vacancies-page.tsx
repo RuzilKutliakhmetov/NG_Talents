@@ -15,7 +15,7 @@ import {
   getEmploymentLabel,
   getRegionLabel,
 } from "@/features/vacancies/lib";
-import { formatApiError } from "@/features/employer/lib";
+import { STATUS_LABELS, formatApiError, vacancyEditRestriction } from "@/features/employer/lib";
 
 import { useEmployerId } from "../company-id";
 import { useManagedVacancies } from "../hooks";
@@ -24,16 +24,7 @@ import { VACANCY_STATUSES } from "../types";
 import { EmployerPageContainer } from "./employer-company-page";
 import { VacancyActions } from "./vacancy-actions";
 
-const STATUS_LABELS: Record<(typeof VACANCY_STATUSES)[number], string> = {
-  DRAFT: "Черновик",
-  PENDING_MODERATION: "Ожидает модерации",
-  MODERATION: "На модерации",
-  PUBLISHED: "Опубликована",
-  PAUSED: "Приостановлена",
-  CLOSED: "Закрыта",
-  REJECTED: "Отклонена",
-  ARCHIVED: "В архиве",
-};
+
 
 const INITIAL_QUERY: VacancyManagementQuery = {
   page: 1,
@@ -152,7 +143,7 @@ export function ManagedVacanciesPage() {
                     router.push(`/employer/vacancies/${vacancy.id}/edit`)
                   }
                   onView={() =>
-                    router.push(`/vacancies/${vacancy.id}`)
+                    router.push(`/employer/vacancies/${vacancy.id}`)
                   }
                 />
               ))}
@@ -215,6 +206,7 @@ function ManagedVacancyCard({
   onEdit: () => void;
   onView: () => void;
 }) {
+  const router = useRouter();
   const statusLabel =
     STATUS_LABELS[vacancy.status] ?? "Неизвестный статус";
   const publishedAt = formatPublishedDate(vacancy.publishedAt);
@@ -260,7 +252,11 @@ function ManagedVacancyCard({
           Комментарий модерации: {vacancy.moderationComment}
         </p>
       ) : null}
-      {vacancy.status === "PENDING_MODERATION" ? (
+      {vacancy.status === "UNPUBLISHED" ? (
+        <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-950">
+          {vacancyEditRestriction(vacancy.status)}
+        </p>
+      ) : vacancy.status === "PENDING_MODERATION" ? (
         <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
           Вакансия отправлена на проверку и ожидает решения модератора.
         </p>
@@ -270,12 +266,13 @@ function ManagedVacancyCard({
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2 border-t pt-4">
+        <Button size="sm" onClick={onView}>Просмотреть</Button>
         {vacancy.status === "PUBLISHED" ? (
-          <Button size="sm" variant="outline" onClick={onView}>
+          <Button size="sm" variant="outline" onClick={() => router.push("/vacancies/" + vacancy.id)}>
             Открыть публичную страницу
           </Button>
         ) : null}
-        {vacancy.status !== "PUBLISHED" && vacancy.status !== "PAUSED" ? (
+        {!vacancyEditRestriction(vacancy.status) ? (
           <Button size="sm" variant="outline" onClick={onEdit}>
             Редактировать
           </Button>

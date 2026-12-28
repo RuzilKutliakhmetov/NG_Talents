@@ -1,7 +1,8 @@
 "use client";
 import { CompactPanel } from "@/components/compact-panel";
 
-import { cloneElement, useRef, type ReactElement } from "react";
+import { cloneElement, useRef, useState, type ReactElement } from "react";
+import { EmployerFeedback } from "./employer-feedback";
 import { useQueryClient } from "@tanstack/react-query";
 import { employerKeys, transitionManagedVacancy } from "../api";
 import { formatSalary } from "@/features/vacancies/lib";
@@ -230,7 +231,8 @@ export function VacancyForm({ employerId, vacancy }: VacancyFormProps) {
     name: "certifications",
   });
   const mutation = vacancy ? updateMutation : createMutation;
-  useUnsavedChanges(isDirty);
+  const [reply, setReply] = useState("");
+  useUnsavedChanges(isDirty || Boolean(reply.trim()));
 
   const client = useQueryClient();
   const locked = useRef(false);
@@ -315,6 +317,7 @@ export function VacancyForm({ employerId, vacancy }: VacancyFormProps) {
             employerId,
             saved.id,
             "submit",
+            vacancy?.status === "REJECTED" ? reply : undefined,
           );
           client.setQueryData(
             employerKeys.vacancy(employerId, saved.id),
@@ -371,6 +374,7 @@ export function VacancyForm({ employerId, vacancy }: VacancyFormProps) {
             {pending ? "Сохраняем…" : saveLabel}
           </Button>
         </header>
+        {vacancy && <EmployerFeedback vacancy={vacancy} />}
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
           <fieldset disabled={pending} className="min-w-0 space-y-5">
             <Card className="gap-5 rounded-2xl border p-5 shadow-none sm:p-6">
@@ -659,6 +663,21 @@ export function VacancyForm({ employerId, vacancy }: VacancyFormProps) {
             </Card>
 
             <div className="flex flex-wrap items-center gap-3">
+              {vacancy?.status === "REJECTED" && (
+                <label className="w-full text-sm">
+                  Ответ модератору при повторной отправке
+                  <Textarea
+                    maxLength={2000}
+                    value={reply}
+                    placeholder="Опишите, что изменилось"
+                    onChange={(event) => setReply(event.target.value)}
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    {reply.length} / 2000 · Ответ сохранится при отправке на
+                    проверку
+                  </span>
+                </label>
+              )}
               {canSubmit && (
                 <Button type="submit" value="review" disabled={pending}>
                   {pending ? "Сохраняем…" : "Отправить на модерацию"}
@@ -688,71 +707,71 @@ export function VacancyForm({ employerId, vacancy }: VacancyFormProps) {
           </fieldset>
           <aside className="order-first grid min-w-0 gap-5 lg:sticky lg:top-5 lg:order-last">
             <CompactPanel label="Предпросмотр и проверка">
-            <Card className="gap-3 rounded-2xl border p-6 wrap-anywhere shadow-none">
-              <h2 className="w-fit rounded-md bg-secondary px-2 py-1 text-xs font-semibold tracking-wide text-primary uppercase">
-                Как увидит соискатель
-              </h2>
-              <strong className="text-xl">
-                {values.title?.trim() || "Название вакансии"}
-              </strong>
-              <p className="font-bold">
-                {issues.has("salaryMax") || issues.has("salaryMin")
-                  ? "Проверьте диапазон зарплаты"
-                  : formatSalary(
-                      values.salaryMin ? Number(values.salaryMin) : null,
-                      values.salaryMax ? Number(values.salaryMax) : null,
-                      values.salaryCurrency?.trim() || "RUB",
-                    )}
-                {(values.salaryMin || values.salaryMax) &&
-                  (values.salaryGross === "net"
-                    ? " на руки"
-                    : values.salaryGross === "gross"
-                      ? " до вычета налогов"
-                      : "")}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  values.locationCity ||
-                    (values.locationRegion &&
-                      regionLabels[values.locationRegion]),
-                  values.workFormat && workFormatLabels[values.workFormat],
-                  values.employmentType &&
-                    employmentLabels[values.employmentType],
-                  values.schedule,
-                ].map(
-                  (tag, i) =>
-                    tag && (
-                      <span
-                        key={i}
-                        className="rounded-md bg-muted px-2 py-1 text-xs"
-                      >
-                        {tag}
-                      </span>
-                    ),
-                )}
-              </div>
-              <p className="line-clamp-4 whitespace-pre-line text-sm text-muted-foreground">
-                {values.description ||
-                  "Здесь появится краткое описание вакансии."}
-              </p>
-            </Card>
-            <Card className="gap-3 rounded-2xl border p-6 shadow-none">
-              <h2 className="text-lg font-bold">Перед публикацией</h2>
-              {checks.map(([name, ok]) => (
-                <p key={name} className="text-sm">
-                  <span className={ok ? "text-success" : "text-warning"}>
-                    {ok ? "✓" : "○"}
-                  </span>{" "}
-                  {name}
+              <Card className="gap-3 rounded-2xl border p-6 wrap-anywhere shadow-none">
+                <h2 className="w-fit rounded-md bg-secondary px-2 py-1 text-xs font-semibold tracking-wide text-primary uppercase">
+                  Как увидит соискатель
+                </h2>
+                <strong className="text-xl">
+                  {values.title?.trim() || "Название вакансии"}
+                </strong>
+                <p className="font-bold">
+                  {issues.has("salaryMax") || issues.has("salaryMin")
+                    ? "Проверьте диапазон зарплаты"
+                    : formatSalary(
+                        values.salaryMin ? Number(values.salaryMin) : null,
+                        values.salaryMax ? Number(values.salaryMax) : null,
+                        values.salaryCurrency?.trim() || "RUB",
+                      )}
+                  {(values.salaryMin || values.salaryMax) &&
+                    (values.salaryGross === "net"
+                      ? " на руки"
+                      : values.salaryGross === "gross"
+                        ? " до вычета налогов"
+                        : "")}
                 </p>
-              ))}
-              <p role="status" className="text-sm text-muted-foreground">
-                {valid.success
-                  ? "Форма заполнена корректно."
-                  : "Проверьте заполнение полей."}{" "}
-                Вакансия станет доступна после одобрения модератором.
-              </p>
-            </Card>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    values.locationCity ||
+                      (values.locationRegion &&
+                        regionLabels[values.locationRegion]),
+                    values.workFormat && workFormatLabels[values.workFormat],
+                    values.employmentType &&
+                      employmentLabels[values.employmentType],
+                    values.schedule,
+                  ].map(
+                    (tag, i) =>
+                      tag && (
+                        <span
+                          key={i}
+                          className="rounded-md bg-muted px-2 py-1 text-xs"
+                        >
+                          {tag}
+                        </span>
+                      ),
+                  )}
+                </div>
+                <p className="line-clamp-4 whitespace-pre-line text-sm text-muted-foreground">
+                  {values.description ||
+                    "Здесь появится краткое описание вакансии."}
+                </p>
+              </Card>
+              <Card className="gap-3 rounded-2xl border p-6 shadow-none">
+                <h2 className="text-lg font-bold">Перед публикацией</h2>
+                {checks.map(([name, ok]) => (
+                  <p key={name} className="text-sm">
+                    <span className={ok ? "text-success" : "text-warning"}>
+                      {ok ? "✓" : "○"}
+                    </span>{" "}
+                    {name}
+                  </p>
+                ))}
+                <p role="status" className="text-sm text-muted-foreground">
+                  {valid.success
+                    ? "Форма заполнена корректно."
+                    : "Проверьте заполнение полей."}{" "}
+                  Вакансия станет доступна после одобрения модератором.
+                </p>
+              </Card>
             </CompactPanel>
           </aside>
         </div>

@@ -1,5 +1,7 @@
 import {
   IsEmail,
+  IsIn,
+  ValidateIf,
   IsOptional,
   IsString,
   Length,
@@ -7,7 +9,14 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
+const publicRoles = ['CANDIDATE', 'EMPLOYER'] as const;
+
 export class RegisterDto {
+  @ApiPropertyOptional({ enum: [...publicRoles], default: 'CANDIDATE' })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(publicRoles)
+  role?: (typeof publicRoles)[number];
+
   @ApiProperty({ example: 'user@example.com', description: 'Email address' })
   @IsEmail() email!: string;
 

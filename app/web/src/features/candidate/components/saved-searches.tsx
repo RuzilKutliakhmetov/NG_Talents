@@ -7,6 +7,14 @@ import { authStore } from "@/features/auth/store";
 import { useSavedSearchMutations, useSavedSearches } from "../hooks";
 import type { VacancyListParams } from "@/features/vacancies/types";
 
+type SavedSearchItem = {
+  id: string;
+  name?: string;
+  enabled: boolean;
+  frequency: "IMMEDIATE" | "DAILY" | "WEEKLY";
+  filters: Partial<VacancyListParams>;
+};
+
 export function SavedSearches({
   filters,
   onApply,
@@ -70,7 +78,7 @@ export function SavedSearches({
       </div>
       {query.data?.length ? (
         <div className="mt-3 grid gap-2 ">
-          {query.data.map((item: any) => (
+          {query.data.map((item: SavedSearchItem) => (
             <Card
               key={item.id}
               className="flex flex-col gap-2 p-2 wrap-anywhere"

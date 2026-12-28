@@ -1,12 +1,8 @@
-import { Suspense, type ReactNode } from "react";
-import { CandidateNavigation } from "@/features/applications/components/candidate-navigation";
+import type { ReactNode } from "react";
 
 export default function VacanciesLayout({ children }: { children: ReactNode }) {
   return (
-    <div data-workspace="candidate" className="flex min-h-screen flex-col bg-canvas">
-      <Suspense fallback={null}>
-        <CandidateNavigation />
-      </Suspense>
+    <div data-workspace="candidate" className="flex flex-1 flex-col bg-canvas">
       {children}
     </div>
   );

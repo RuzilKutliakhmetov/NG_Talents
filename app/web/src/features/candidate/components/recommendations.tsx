@@ -38,6 +38,9 @@ export function Recommendations({ userId }: { userId: string }) {
         })
       ).data,
     staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus:true,
+    refetchInterval:30000,
     retry: false,
   });
   const change = useMutation({

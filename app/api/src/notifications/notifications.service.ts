@@ -250,24 +250,47 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       }
 
       const sentAt = new Date();
-      const notification = await this.prisma.notification.create({
-        data: {
-          eventKey: entry.eventKey,
-          userId: entry.userId,
-          type: entry.type,
-          channel: NotificationChannel.IN_APP,
-          status: NotificationStatus.SENT,
-          title: entry.title,
-          message: entry.message,
-          data:
-            entry.data === null
-              ? Prisma.JsonNull
-              : (entry.data as Prisma.InputJsonValue),
-          sentAt,
-        },
-        select: notificationSelect,
-      });
+      const create = (db: Pick<Prisma.TransactionClient, 'notification'>) =>
+        db.notification.create({
+          data: {
+            eventKey: entry.eventKey,
+            userId: entry.userId,
+            type: entry.type,
+            channel: NotificationChannel.IN_APP,
+            status: NotificationStatus.SENT,
+            title: entry.title,
+            message: entry.message,
+            data:
+              entry.data === null
+                ? Prisma.JsonNull
+                : (entry.data as Prisma.InputJsonValue),
+            sentAt,
+          },
+          select: notificationSelect,
+        });
+      // Serialize subscription delivery with withdrawal, including already fetched outbox entries.
+      const notification =
+        entry.type !== NotificationType.VACANCY_SUBSCRIPTION
+          ? await create(this.prisma)
+          : await this.prisma.$transaction(async (tx) => {
+              const vacancyId = (entry.data as Prisma.JsonObject | null)
+                ?.entityId;
+              if (typeof vacancyId !== 'string') return null;
+              const rows = await tx.$queryRaw<
+                { id: string }[]
+              >`SELECT id FROM vacancies WHERE id=${vacancyId} AND status='PUBLISHED' FOR SHARE`;
+              if (
+                !rows.length ||
+                !(await tx.notificationOutbox.findFirst({
+                  where: { id: entry.id, processedAt: null },
+                  select: { id: true },
+                }))
+              )
+                return null;
+              return create(tx);
+            });
       await this.markProcessed(entry.id);
+      if (!notification) return;
       try {
         const unreadCount = await this.unreadCount(entry.userId);
         this.realtime.emitToUser(

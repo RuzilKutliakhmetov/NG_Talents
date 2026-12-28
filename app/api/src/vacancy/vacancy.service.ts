@@ -1,4 +1,11 @@
+import { transition, editReview } from './review-workflow.js';
+import type { ReviewCommand, ReasonDto } from './dto/review-command.dto.js';
 import { statusConflict } from '../common/status-write.js';
+import { recordEdit, submitRound } from './moderation-round.js';
+import {
+  feedbackSelect,
+  employerFeedback,
+} from './dto/employer-feedback.dto.js';
 import {
   BadRequestException,
   ConflictException,
@@ -22,7 +29,6 @@ import {
   CreateVacancyDto,
   UpdateVacancyDto,
   VacancyQueryDto,
-  RejectVacancyDto,
   ModerationQueueQueryDto,
   VacancyRequirementInput,
   VacancyCertificationInput,
@@ -37,7 +43,7 @@ const publicInclude = {
 const managementInclude = {
   ...publicInclude,
   createdBy: {
-    select: { id: true, email: true, firstName: true, lastName: true },
+    select: { id: true, firstName: true, lastName: true },
   },
 };
 
@@ -96,12 +102,20 @@ export class VacancyService {
     await this.assertCanManageEmployer(userId, userRole, employerId);
     const vacancy = await this.findManagementVacancy(employerId, vacancyId);
     if (
-      vacancy.status === VacancyStatus.PUBLISHED ||
-      vacancy.status === VacancyStatus.PAUSED
+      vacancy.status === VacancyStatus.PENDING_MODERATION ||
+      vacancy.status === VacancyStatus.MODERATION
     )
       throw new BadRequestException({
         code: 'VACANCY_EDIT_NOT_ALLOWED',
-        message: 'Published vacancies must be paused before editing',
+        message: 'До решения модератора редактирование вакансии недоступно.',
+      });
+    if (
+      vacancy.status !== VacancyStatus.DRAFT &&
+      vacancy.status !== VacancyStatus.REJECTED
+    )
+      throw new BadRequestException({
+        code: 'VACANCY_EDIT_NOT_ALLOWED',
+        message: 'Редактировать можно только черновики и отклонённые вакансии.',
       });
     this.validateSalary(
       dto.salaryMin ?? vacancy.salaryMin,
@@ -113,7 +127,7 @@ export class VacancyService {
         await tx.vacancyRequirement.deleteMany({ where: { vacancyId } });
       if (dto.certifications !== undefined)
         await tx.vacancyCertification.deleteMany({ where: { vacancyId } });
-      return tx.vacancy
+      const updated = await tx.vacancy
         .update({
           where: {
             id: vacancyId,
@@ -135,6 +149,8 @@ export class VacancyService {
           include: managementInclude,
         })
         .catch(statusConflict('VACANCY'));
+      await recordEdit(tx, userId, vacancy, updated);
+      return updated;
     });
   }
 
@@ -148,6 +164,12 @@ export class VacancyService {
     const vacancy = await this.findManagementVacancy(employerId, vacancyId);
     if (vacancy.status === VacancyStatus.ARCHIVED)
       return this.mapManagement(vacancy);
+    if (
+      vacancy.status === VacancyStatus.PENDING_MODERATION ||
+      vacancy.status === VacancyStatus.MODERATION ||
+      vacancy.status === VacancyStatus.UNPUBLISHED
+    )
+      throw this.invalidTransition(vacancy.status, VacancyStatus.ARCHIVED);
     const closing =
       vacancy.status === VacancyStatus.PUBLISHED ||
       vacancy.status === VacancyStatus.PAUSED;
@@ -181,19 +203,34 @@ export class VacancyService {
     const [items, totals] = await this.prisma.$transaction([
       this.prisma.vacancy.findMany({
         where,
-        orderBy: [{ publishedAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
+        orderBy: [
+          { publishedAt: { sort: 'desc', nulls: 'last' } },
+          { id: 'asc' },
+        ],
         take: 4,
         select: {
-          id: true, title: true, locationCity: true, workFormat: true,
-          salaryMin: true, salaryMax: true, currency: true,
+          id: true,
+          title: true,
+          locationCity: true,
+          workFormat: true,
+          salaryMin: true,
+          salaryMax: true,
+          currency: true,
           employer: { select: { shortName: true, legalName: true } },
         },
       }),
       this.prisma.vacancy.groupBy({
-        by: ['employmentType'], where, _count: { _all: true },
+        by: ['employmentType'],
+        where,
+        _count: { _all: true },
       }),
     ]);
-    return { items, counts: Object.fromEntries(totals.map(row => [row.employmentType, row._count._all])) };
+    return {
+      items,
+      counts: Object.fromEntries(
+        totals.map((row) => [row.employmentType, row._count._all]),
+      ),
+    };
   }
 
   async listPublic(query: VacancyQueryDto) {
@@ -261,7 +298,25 @@ export class VacancyService {
     vacancyId: string,
   ) {
     await this.assertCanAccessEmployer(userId, userRole, employerId);
-    return this.findManagementVacancy(employerId, vacancyId);
+    const record = await this.prisma.vacancy.findFirst({
+      where: { id: vacancyId, employerId },
+      include: {
+        ...managementInclude,
+        moderationAudits: {
+          where: {
+            action: {
+              in: ['APPROVE', 'REJECT', 'RETURN_FOR_REVISION', 'UNPUBLISH'],
+            },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: feedbackSelect,
+        },
+      },
+    });
+    if (!record) throw this.notFound();
+    const { moderationAudits, ...vacancy } = record;
+    return { ...vacancy, feedback: employerFeedback(moderationAudits[0]) };
   }
 
   submit(
@@ -269,6 +324,7 @@ export class VacancyService {
     userRole: UserRole,
     employerId: string,
     vacancyId: string,
+    employerReply?: string,
   ) {
     return this.changeEmployerStatus(
       userId,
@@ -276,6 +332,7 @@ export class VacancyService {
       employerId,
       vacancyId,
       VacancyStatus.PENDING_MODERATION,
+      employerReply?.trim(),
     );
   }
   pause(
@@ -335,52 +392,96 @@ export class VacancyService {
     );
   }
 
-  async startModeration(
+  startModeration(
     actorId: string,
-    actorRole: UserRole,
-    vacancyId: string,
+    role: UserRole,
+    id: string,
+    dto: ReviewCommand,
   ) {
-    return this.changeModerationStatus(
-      actorId,
-      actorRole,
-      vacancyId,
-      VacancyStatus.MODERATION,
-      VacancyModerationAction.START_MODERATION,
-    );
+    return this.review(actorId, role, id, 'START_MODERATION', dto);
   }
-  async approve(actorId: string, actorRole: UserRole, vacancyId: string) {
-    return this.changeModerationStatus(
-      actorId,
-      actorRole,
-      vacancyId,
-      VacancyStatus.PUBLISHED,
-      VacancyModerationAction.APPROVE,
-      {
-        publishedAt: new Date(),
-        moderationComment: null,
-      },
-    );
+  approve(actorId: string, role: UserRole, id: string, dto: ReviewCommand) {
+    return this.review(actorId, role, id, 'APPROVE', dto);
   }
-  async reject(
+  reject(actorId: string, role: UserRole, id: string, dto: ReasonDto) {
+    return this.review(actorId, role, id, 'REJECT', dto);
+  }
+  editReview(
     actorId: string,
-    actorRole: UserRole,
-    vacancyId: string,
-    dto: RejectVacancyDto,
+    id: string,
+    edit: Parameters<typeof editReview>[3],
   ) {
-    const comment = dto.comment.trim();
-    if (comment.length < 3)
-      throw new BadRequestException('Rejection comment is too short');
-    return this.changeModerationStatus(
-      actorId,
-      actorRole,
-      vacancyId,
-      VacancyStatus.REJECTED,
-      VacancyModerationAction.REJECT,
-      {
-        moderationComment: comment,
-        publishedAt: null,
-      },
-    );
+    return this.prisma.$transaction((tx) => editReview(tx, id, actorId, edit));
+  }
+  review(
+    actorId: string,
+    role: UserRole,
+    id: string,
+    action: Parameters<typeof transition>[3],
+    dto: Parameters<typeof transition>[4],
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const { result, event } = await transition(
+        tx,
+        { sub: actorId, role },
+        id,
+        action,
+        dto,
+      );
+      if (!event) return result;
+      const { v, audit, comment } = event;
+      if (action === 'UNPUBLISH') {
+        const where = {
+          type: NotificationType.VACANCY_SUBSCRIPTION,
+          data: { path: ['entityId'], equals: id },
+        };
+        await tx.notificationOutbox.updateMany({
+          where: { ...where, processedAt: null },
+          data: { processedAt: new Date() },
+        });
+        await tx.notification.updateMany({
+          where,
+          data: {
+            title: 'Вакансия недоступна',
+            message: 'Вакансия снята с публикации.',
+            data: { available: false },
+          },
+        });
+      }
+      if (
+        action === 'APPROVE' ||
+        action === 'REJECT' ||
+        action === 'RETURN_FOR_REVISION' ||
+        action === 'UNPUBLISH'
+      ) {
+        const title = {
+          APPROVE: 'Вакансия опубликована',
+          REJECT: 'Вакансия отклонена',
+          RETURN_FOR_REVISION: 'Вакансия возвращена на доработку',
+          UNPUBLISH: 'Вакансия снята с публикации',
+        }[action];
+        await this.notifications.enqueue(tx, {
+          eventKey: 'vacancy-moderation:' + audit.id,
+          userIds: v.employer?.members.map((m) => m.userId) ?? [],
+          type:
+            action === 'APPROVE'
+              ? NotificationType.VACANCY_PUBLISHED
+              : action === 'REJECT'
+                ? NotificationType.VACANCY_REJECTED
+                : NotificationType.SYSTEM,
+          title,
+          message:
+            title + ' «' + v.title + '»' + (comment ? '. ' + comment : ''),
+          data: {
+            entityType: 'vacancy',
+            entityId: id,
+            href: '/employer/vacancies/' + id + '/edit',
+          },
+        });
+        if (action === 'APPROVE') await this.notifyMatchingSubscriptions(tx, v);
+      }
+      return result;
+    });
   }
 
   async listModerationAudit(vacancyId: string, page: number, limit: number) {
@@ -398,6 +499,7 @@ export class VacancyService {
     return {
       items: items.map((item) => ({
         id: item.id,
+        roundId: item.roundId,
         action: item.action,
         fromStatus: item.fromStatus,
         toStatus: item.toStatus,
@@ -423,6 +525,7 @@ export class VacancyService {
       ...(search
         ? {
             OR: [
+              { id: { contains: search, mode: 'insensitive' } },
               { title: { contains: search, mode: 'insensitive' } },
               {
                 employer: {
@@ -467,16 +570,19 @@ export class VacancyService {
     employerId: string,
     vacancyId: string,
     next: VacancyStatus,
+    employerReply?: string,
   ) {
     await this.assertCanManageEmployer(userId, userRole, employerId);
     const vacancy = await this.findManagementVacancy(employerId, vacancyId);
-    if (!this.allowedTransition(vacancy.status, next, false))
+    if (!this.allowedTransition(vacancy.status, next))
       throw this.invalidTransition(vacancy.status, next);
+    const repeat = vacancy.status === VacancyStatus.REJECTED;
     const auditAction =
-      vacancy.status === VacancyStatus.REJECTED &&
-      next === VacancyStatus.PENDING_MODERATION
-        ? VacancyModerationAction.RESUBMIT
-        : undefined;
+      next !== VacancyStatus.PENDING_MODERATION
+        ? undefined
+        : repeat
+          ? VacancyModerationAction.RESUBMIT
+          : VacancyModerationAction.SUBMIT;
     const updateData = {
       status: next,
       ...(next === VacancyStatus.CLOSED ? { closedAt: new Date() } : {}),
@@ -508,8 +614,16 @@ export class VacancyService {
           include: managementInclude,
         })
         .catch(statusConflict('VACANCY'));
+      const round = await submitRound(
+        tx,
+        updated,
+        userId,
+        repeat,
+        employerReply,
+      );
       await tx.vacancyModerationAudit.create({
         data: {
+          roundId: round.id,
           vacancyId,
           actorId: userId,
           actorRole: userRole,
@@ -518,87 +632,43 @@ export class VacancyService {
           toStatus: next,
         },
       });
-      return updated;
-    });
-  }
-
-  private async changeModerationStatus(
-    actorId: string,
-    actorRole: UserRole,
-    vacancyId: string,
-    next: VacancyStatus,
-    action: VacancyModerationAction,
-    extra: Prisma.VacancyUpdateInput = {},
-  ) {
-    return this.prisma.$transaction(async (tx) => {
-      const vacancy = await tx.vacancy.findUnique({
-        where: { id: vacancyId },
-        include: {
-          employer: {
-            select: { members: { select: { userId: true } } },
+      const staff = await tx.user.findMany({
+        where: {
+          role: { in: ['MODERATOR', 'ADMIN'] },
+          status: 'ACTIVE',
+          notificationPreferences: {
+            none: { type: 'VACANCY_SUBMITTED', channel: 'IN_APP', enabled: false },
           },
         },
+        select: { id: true },
       });
-      if (!vacancy) throw this.notFound();
-      if (!this.allowedTransition(vacancy.status, next, true))
-        throw this.invalidTransition(vacancy.status, next);
-      const updated = await tx.vacancy
-        .update({
-          where: {
-            id: vacancyId,
-            status: vacancy.status,
-            updatedAt: vacancy.updatedAt,
-          },
-          data: { status: next, ...extra },
-          include: managementInclude,
-        })
-        .catch(statusConflict('VACANCY'));
-      const audit = await tx.vacancyModerationAudit.create({
+      await this.notifications.enqueue(tx, {
+        eventKey: 'vacancy-submission:' + round.id,
+        userIds: staff.map((person) => person.id),
+        type: NotificationType.VACANCY_SUBMITTED,
+        title: repeat
+          ? 'Вакансия отправлена повторно'
+          : 'Новая вакансия на проверке',
+        message: '«' + updated.title + '» · раунд ' + round.number,
         data: {
-          vacancyId,
-          actorId,
-          actorRole,
-          action,
-          fromStatus: vacancy.status,
-          toStatus: next,
-          comment:
-            action === VacancyModerationAction.REJECT &&
-            typeof extra.moderationComment === 'string'
-              ? extra.moderationComment
-              : undefined,
+          entityType: 'vacancy',
+          entityId: vacancyId,
+          href: '/moderator/inbox?preview=' + vacancyId,
         },
       });
-      if (
-        action === VacancyModerationAction.APPROVE ||
-        action === VacancyModerationAction.REJECT
-      ) {
-        const approved = action === VacancyModerationAction.APPROVE;
-        await this.notifications.enqueue(tx, {
-          eventKey: `vacancy-moderation:${audit.id}`,
-          userIds:
-            vacancy.employer?.members.map((member) => member.userId) ?? [],
-          type: approved
-            ? NotificationType.VACANCY_PUBLISHED
-            : NotificationType.VACANCY_REJECTED,
-          title: approved ? 'Вакансия опубликована' : 'Вакансия отклонена',
-          message: approved
-            ? `Вакансия «${vacancy.title}» прошла модерацию.`
-            : `Вакансия «${vacancy.title}» отклонена модератором.${typeof extra.moderationComment === 'string' ? ` Причина: ${extra.moderationComment}` : ''}`,
-          data: {
-            entityType: 'vacancy',
-            entityId: vacancy.id,
-            href: `/employer/vacancies/${vacancy.id}/edit`,
-          },
-        });
-        if (approved) await this.notifyMatchingSubscriptions(tx, vacancy);
-      }
       return updated;
     });
   }
 
   private async notifyMatchingSubscriptions(
     tx: Prisma.TransactionClient,
-    vacancy: { id: string; title: string; locationCity: string | null; locationRegion: string; employerId: string },
+    vacancy: {
+      id: string;
+      title: string;
+      locationCity: string | null;
+      locationRegion: string;
+      employerId: string;
+    },
   ) {
     const subscriptions = await tx.subscription.findMany({
       where: { enabled: true, frequency: 'IMMEDIATE' },
@@ -606,9 +676,18 @@ export class VacancyService {
     });
     for (const subscription of subscriptions) {
       const filters = subscription.filters as Record<string, unknown>;
-      const title = typeof filters.title === 'string' ? filters.title.trim().toLowerCase() : '';
-      const city = typeof filters.locationCity === 'string' ? filters.locationCity.trim().toLowerCase() : '';
-      const region = typeof filters.locationRegion === 'string' ? filters.locationRegion : '';
+      const title =
+        typeof filters.title === 'string'
+          ? filters.title.trim().toLowerCase()
+          : '';
+      const city =
+        typeof filters.locationCity === 'string'
+          ? filters.locationCity.trim().toLowerCase()
+          : '';
+      const region =
+        typeof filters.locationRegion === 'string'
+          ? filters.locationRegion
+          : '';
       if (title && !vacancy.title.toLowerCase().includes(title)) continue;
       if (city && vacancy.locationCity?.toLowerCase() !== city) continue;
       if (region && vacancy.locationRegion !== region) continue;
@@ -623,7 +702,11 @@ export class VacancyService {
         type: NotificationType.VACANCY_SUBSCRIPTION,
         title: 'Новая подходящая вакансия',
         message: `Опубликована вакансия «${vacancy.title}».`,
-        data: { entityType: 'vacancy', entityId: vacancy.id, href: `/vacancies/${vacancy.id}` },
+        data: {
+          entityType: 'vacancy',
+          entityId: vacancy.id,
+          href: `/vacancies/${vacancy.id}`,
+        },
       });
     }
   }
@@ -772,21 +855,7 @@ export class VacancyService {
     )
       throw new BadRequestException('salaryMin must not exceed salaryMax');
   }
-  private allowedTransition(
-    current: VacancyStatus,
-    next: VacancyStatus,
-    moderation: boolean,
-  ) {
-    if (moderation)
-      return (
-        (current === VacancyStatus.PENDING_MODERATION &&
-          next === VacancyStatus.MODERATION) ||
-        (current === VacancyStatus.MODERATION &&
-          (next === VacancyStatus.PUBLISHED ||
-            next === VacancyStatus.REJECTED)) ||
-        (current === VacancyStatus.REJECTED &&
-          next === VacancyStatus.PENDING_MODERATION)
-      );
+  private allowedTransition(current: VacancyStatus, next: VacancyStatus) {
     return (
       ((current === VacancyStatus.DRAFT ||
         current === VacancyStatus.REJECTED) &&

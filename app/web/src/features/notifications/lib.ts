@@ -26,6 +26,9 @@ export function getNotificationHref(
       if (role === "EMPLOYER") return `/employer/applications/${id}`;
       return "/notifications";
     case "vacancy":
+      if ((role === "MODERATOR" || role === "ADMIN") && notification.type === "VACANCY_SUBMITTED" && entity.href === "/moderator/inbox?preview="+id) return "/moderator/inbox?preview="+id;
+      if(role==="CANDIDATE"&&notification.type==="VACANCY_SUBSCRIPTION"&&entity.available!==false)return "/vacancies/"+id;
+      if (role === "MODERATOR" || role === "ADMIN") return `/moderator/vacancies/${id}`;
       return role === "EMPLOYER"
         ? `/employer/vacancies/${id}/edit`
         : "/notifications";

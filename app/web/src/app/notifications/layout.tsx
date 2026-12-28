@@ -1,8 +1,6 @@
 "use client";
-import { Suspense, type ReactNode } from "react";
-import { WorkspaceHeader } from "@/components/workspace-header";
+import type { ReactNode } from "react";
 import { authStore } from "@/features/auth/store";
-import { ModeratorNavigation } from "@/features/moderation/components/moderator-navigation";
 export default function NotificationsLayout({
   children,
 }: {
@@ -18,15 +16,8 @@ export default function NotificationsLayout({
   return (
     <div
       data-workspace={workspace}
-      className="flex min-h-dvh flex-col bg-canvas"
+      className="flex flex-1 flex-col bg-canvas"
     >
-      <Suspense fallback={null}>
-        {workspace ? (
-          <WorkspaceHeader role={workspace} />
-        ) : role ? (
-          <ModeratorNavigation />
-        ) : null}
-      </Suspense>
       {children}
     </div>
   );

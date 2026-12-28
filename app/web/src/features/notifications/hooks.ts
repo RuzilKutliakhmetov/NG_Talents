@@ -35,6 +35,9 @@ export function useNotifications(params: NotificationListParams) {
   const userId = useCurrentUserId();
   return useQuery({
     queryKey: notificationKeys.list(userId, params),
+    refetchOnWindowFocus: true,
+    refetchInterval: 30000,
+    staleTime: 0,
     queryFn: () => getNotifications(params),
     enabled: Boolean(userId),
   });

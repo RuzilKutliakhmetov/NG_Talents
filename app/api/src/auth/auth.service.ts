@@ -42,7 +42,9 @@ export class AuthService {
         firstName: dto.firstName.trim(),
         lastName: dto.lastName.trim(),
         middleName: dto.middleName?.trim(),
-        candidateProfile: { create: {} },
+        ...(dto.role === UserRole.EMPLOYER
+          ? { role: UserRole.EMPLOYER }
+          : { role: UserRole.CANDIDATE, candidateProfile: { create: {} } }),
       },
     });
     return this.publicUser(user);
@@ -111,13 +113,26 @@ export class AuthService {
   }
 
   async me(userId: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        employerMemberships: {
+          orderBy: { createdAt: 'asc' },
+          take: 1,
+          select: { employerId: true },
+        },
+      },
+    });
     if (!user || user.status !== UserStatus.ACTIVE)
       throw new UnauthorizedException({
         code: 'AUTH_UNAUTHORIZED',
         message: 'Unauthorized',
       });
-    return this.publicUser(user);
+    const { employerMemberships, ...safeUser } = user;
+    return {
+      ...this.publicUser(safeUser),
+      employerId: employerMemberships[0]?.employerId ?? null,
+    };
   }
 
   async logout(userId: string, sid: string) {

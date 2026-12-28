@@ -15,6 +15,7 @@ export interface LoginInput {
 }
 
 export interface RegisterInput extends LoginInput {
+  role: "CANDIDATE" | "EMPLOYER";
   firstName: string;
   lastName: string;
   middleName?: string;

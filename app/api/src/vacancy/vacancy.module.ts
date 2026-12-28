@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ModerationReadController } from './moderation-read.controller.js';
+import { ModerationReadService } from './moderation-read.service.js';
 import { ModerationController } from './moderation.controller.js';
 import {
   EmployerVacancyController,
@@ -13,7 +15,8 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
     VacancyController,
     EmployerVacancyController,
     ModerationController,
+    ModerationReadController,
   ],
-  providers: [VacancyService],
+  providers: [VacancyService, ModerationReadService],
 })
 export class VacancyModule {}

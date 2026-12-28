@@ -47,11 +47,19 @@ export type EmployerCompanyUpdateInput = Partial<
 >;
 
 export type ManagedVacancy = Vacancy & {
+  feedback?: {
+    action: "APPROVE" | "REJECT" | "RETURN_FOR_REVISION" | "UNPUBLISH";
+    round: number | null;
+    decidedAt: string;
+    comment: string | null;
+    reasons: { code: string; label: string }[];
+    issues: { field: string; quote: string; comment: string }[];
+  } | null;
   status: VacancyStatus;
   moderationComment?: string | null;
   createdBy?: {
     id: string;
-    email: string;
+    email?: string;
     firstName: string;
     lastName: string;
   };
@@ -104,13 +112,10 @@ export interface VacancyWriteInput {
 export type VacancyWriteUpdateInput = Partial<VacancyWriteInput>;
 
 export type VacancyStatusAction =
-  | "submit"
-  | "pause"
-  | "resume"
-  | "close"
-  | "archive";
+  "submit" | "pause" | "resume" | "close" | "archive";
 
 export const VACANCY_STATUSES: VacancyStatus[] = [
+  "UNPUBLISHED",
   "DRAFT",
   "PENDING_MODERATION",
   "MODERATION",

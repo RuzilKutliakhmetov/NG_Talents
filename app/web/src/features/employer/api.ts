@@ -54,10 +54,7 @@ export async function getManagedVacancies(
   return data;
 }
 
-export async function getManagedVacancy(
-  employerId: string,
-  vacancyId: string,
-) {
+export async function getManagedVacancy(employerId: string, vacancyId: string) {
   const { data } = await apiClient.get<ManagedVacancy>(
     `/employer/${encodeURIComponent(employerId)}/vacancies/${encodeURIComponent(vacancyId)}`,
   );
@@ -91,6 +88,7 @@ export async function transitionManagedVacancy(
   employerId: string,
   vacancyId: string,
   action: VacancyStatusAction,
+  employerReply?: string,
 ) {
   if (action === "archive") {
     const { data } = await apiClient.delete<ManagedVacancy>(
@@ -101,6 +99,9 @@ export async function transitionManagedVacancy(
 
   const { data } = await apiClient.post<ManagedVacancy>(
     `/employer/${encodeURIComponent(employerId)}/vacancies/${encodeURIComponent(vacancyId)}/${action}`,
+    action === "submit" && employerReply?.trim()
+      ? { employerReply: employerReply.trim() }
+      : undefined,
   );
   return data;
 }

@@ -173,6 +173,7 @@ describe('ApplicationService', () => {
 
   it('creates a candidate application and records initial history', async () => {
     const tx = {
+      $queryRaw:vi.fn().mockResolvedValue([{id:'vacancy'}]),
       application: {
         createManyAndReturn: vi.fn().mockResolvedValue([
           {
@@ -251,6 +252,7 @@ describe('ApplicationService', () => {
 
   it('stops before creating related records when the application insert is skipped', async () => {
     const tx = {
+      $queryRaw:vi.fn().mockResolvedValue([{id:'vacancy'}]),
       application: { createManyAndReturn: vi.fn().mockResolvedValue([]) },
       conversation: { create: vi.fn() },
       applicationStatusHistory: { create: vi.fn() },
@@ -279,6 +281,7 @@ describe('ApplicationService', () => {
 
   it('creates an application with an owned resume', async () => {
     const tx = {
+      $queryRaw:vi.fn().mockResolvedValue([{id:'vacancy'}]),
       application: {
         createManyAndReturn: vi
           .fn()

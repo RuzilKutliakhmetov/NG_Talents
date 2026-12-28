@@ -64,6 +64,7 @@ enum VacancyRegion {
 }
 
 enum VacancyStatus {
+  UNPUBLISHED
   DRAFT
   PENDING_MODERATION
   MODERATION
@@ -75,6 +76,11 @@ enum VacancyStatus {
 }
 
 enum VacancyModerationAction {
+  SUBMIT
+  RETURN_FOR_REVISION
+  UNPUBLISH
+  RELEASE
+  REASSIGN
   START_MODERATION
   APPROVE
   REJECT
@@ -110,6 +116,7 @@ enum DocumentType {
 }
 
 enum NotificationType {
+  VACANCY_SUBMITTED
   NEW_APPLICATION
   APPLICATION_STATUS_CHANGED
   NEW_MESSAGE
@@ -252,6 +259,11 @@ model User {
   vacanciesUpdated Vacancy[] @relation("VacancyUpdatedBy")
 
   vacancyModerationAudits VacancyModerationAudit[] @relation("VacancyModerationAuditActor")
+  submittedRounds ModerationRound[] @relation("RoundSubmitter")
+  assignedRounds ModerationRound[] @relation("RoundAssignee")
+  moderationNotes ModerationNote[]
+  moderationIssues ModerationIssue[]
+  vacancyEdits VacancyEdit[]
 
   employerVerificationsVerified EmployerVerification[] @relation("VerificationVerifiedBy")
 
@@ -640,6 +652,8 @@ model Vacancy {
   requirements     VacancyRequirement[]
   certifications   VacancyCertification[]
   moderationAudits VacancyModerationAudit[]
+  moderationRounds ModerationRound[]
+  edits VacancyEdit[]
 
   applications Application[]
 
@@ -651,6 +665,7 @@ model Vacancy {
   @@index([employerId])
   @@index([status])
   @@index([locationRegion])
+  @@index([status, createdAt, id], map: "moderation_queue_order")
   @@index([locationCity])
   @@index([employmentType])
   @@index([salaryMin])
@@ -706,6 +721,11 @@ model VacancyCertification {
 }
 
 model VacancyModerationAudit {
+  roundId String?
+  round ModerationRound? @relation(fields: [roundId], references: [id], onDelete: Restrict)
+  reasons Json?
+  requestId String? @unique
+  @@index([roundId])
   id String @id @default(cuid())
 
   vacancyId String
@@ -725,6 +745,103 @@ model VacancyModerationAudit {
   @@index([actorId, createdAt])
   @@index([action, createdAt])
   @@map("vacancy_moderation_audits")
+}
+
+enum ModerationOutcome {
+  APPROVE
+  REJECT
+  RETURN_FOR_REVISION
+}
+
+model ModerationRound {
+  id String @id @default(uuid())
+  vacancyId String
+  vacancy Vacancy @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  number Int
+  legacy Boolean @default(false)
+  submittedAt DateTime?
+  submittedById String?
+  submittedBy User? @relation("RoundSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  startedAt DateTime?
+  finishedAt DateTime?
+  assignedToId String?
+  assignedTo User? @relation("RoundAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  leaseUntil DateTime?
+  version Int @default(1)
+  outcome ModerationOutcome?
+  snapshot Json?
+  employerReply String? @db.VarChar(2000)
+  checklistVersion Int @default(1)
+  answers Json @default("{}")
+  issues ModerationIssue[]
+  hints ModerationHint[]
+  hintsVersion Int?
+  notes ModerationNote[]
+  events VacancyModerationAudit[]
+  @@unique([vacancyId, number])
+  @@index([assignedToId, leaseUntil])
+  @@index([outcome, finishedAt])
+  @@index([finishedAt, submittedAt])
+  @@map("moderation_rounds")
+}
+
+model ModerationHint {
+  id String @id @default(uuid())
+  roundId String
+  round ModerationRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  rulesVersion Int
+  type String
+  severity String
+  field String
+  startOffset Int
+  endOffset Int
+  quote String
+  message String
+  @@index([roundId])
+  @@map("moderation_hints")
+}
+
+model ModerationIssue {
+  id String @id @default(uuid())
+  roundId String
+  round ModerationRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  authorId String
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  field String
+  startOffset Int
+  endOffset Int
+  quote String
+  comment String
+  visibleToEmployer Boolean @default(false)
+  resolved Boolean?
+  createdAt DateTime @default(now())
+  @@index([roundId])
+  @@map("moderation_issues")
+}
+
+model ModerationNote {
+  id String @id @default(uuid())
+  roundId String
+  round ModerationRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  authorId String
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  body String
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
+  @@unique([roundId, authorId])
+  @@map("moderation_notes")
+}
+
+model VacancyEdit {
+  id String @id @default(uuid())
+  vacancyId String
+  vacancy Vacancy @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  actorId String
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  changes Json
+  createdAt DateTime @default(now())
+  @@index([vacancyId, createdAt])
+  @@map("vacancy_edits")
 }
 
 // ============================================================

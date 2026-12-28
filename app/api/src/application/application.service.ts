@@ -203,6 +203,18 @@ export class ApplicationService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Share the vacancy lock until commit so moderation cannot race the insert.
+      const available = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM vacancies
+        WHERE id=${dto.vacancyId} AND status='PUBLISHED' AND "closedAt" IS NULL
+          AND ("expiresAt" IS NULL OR "expiresAt">clock_timestamp() AT TIME ZONE 'UTC')
+        FOR SHARE`;
+      if (!available.length)
+        throw new BadRequestException({
+          code: 'VACANCY_NOT_PUBLISHED',
+          message: 'Вакансия больше не принимает отклики.',
+        });
       // Let the unique vacancy/candidate index arbitrate concurrent inserts.
       const [created] = await tx.application.createManyAndReturn({
         skipDuplicates: true,
@@ -307,7 +319,16 @@ export class ApplicationService {
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
       include: {
-        vacancy: true,
+        vacancy: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            employer: {
+              select: { id: true, legalName: true, shortName: true },
+            },
+          },
+        },
         resume: { select: candidateResumeSelect },
       },
     });

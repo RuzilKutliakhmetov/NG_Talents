@@ -60,6 +60,8 @@ export function useConversation(
   const userId = useCurrentUserId();
   return useQuery({
     queryKey: conversationKeys.detail(userId, conversationId),
+    refetchOnWindowFocus: true,
+    staleTime: 0,
     queryFn: () => getConversation(conversationId),
     enabled: Boolean(userId && conversationId),
     refetchInterval: refreshPresence ? 30_000 : false,

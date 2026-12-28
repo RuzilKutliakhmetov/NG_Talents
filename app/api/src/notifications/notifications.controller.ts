@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -57,16 +58,24 @@ export class NotificationsController {
 
   @Get('preferences')
   @ApiOkResponse({ type: NotificationPreferenceResponseDto, isArray: true })
-  preferences(@CurrentUser() user: { sub: string }) {
-    return this.service.preferences(user.sub);
+  async preferences(@CurrentUser() user: { sub: string; role: string }) {
+    const preferences = await this.service.preferences(user.sub);
+    return ['MODERATOR', 'ADMIN'].includes(user.role)
+      ? preferences
+      : preferences.filter((p) => p.type !== 'VACANCY_SUBMITTED');
   }
 
   @Patch('preferences')
   @ApiOkResponse({ type: NotificationPreferenceResponseDto })
   updatePreference(
-    @CurrentUser() user: { sub: string },
+    @CurrentUser() user: { sub: string; role: string },
     @Body() dto: UpdateNotificationPreferenceDto,
   ) {
+    if (
+      dto.type === 'VACANCY_SUBMITTED' &&
+      !['MODERATOR', 'ADMIN'].includes(user.role)
+    )
+      throw new ForbiddenException();
     return this.service.updatePreference(user.sub, dto);
   }
 

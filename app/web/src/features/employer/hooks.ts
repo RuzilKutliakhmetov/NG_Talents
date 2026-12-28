@@ -68,6 +68,9 @@ export function useManagedVacancies(
       if (!employerId) throw new Error("Employer ID is required.");
       return getManagedVacancies(employerId, query);
     },
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 30000,
     enabled: Boolean(employerId),
     retry: false,
   });
@@ -85,6 +88,9 @@ export function useManagedVacancy(
       if (!employerId) throw new Error("Employer ID is required.");
       return getManagedVacancy(employerId, vacancyId);
     },
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 30000,
     enabled: Boolean(employerId && vacancyId),
     retry: false,
   });
@@ -127,7 +133,7 @@ export function useUpdateManagedVacancy(
     onSuccess: async (vacancy) => {
       queryClient.setQueryData(
         employerKeys.vacancy(employerId, vacancyId),
-        vacancy,
+        {...vacancy,feedback:queryClient.getQueryData<typeof vacancy>(employerKeys.vacancy(employerId,vacancyId))?.feedback},
       );
       await invalidate();
     },

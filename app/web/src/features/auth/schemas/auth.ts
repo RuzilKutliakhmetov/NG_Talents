@@ -7,6 +7,7 @@ export const loginSchema = z.object({
 
 export const registerSchema = z
   .object({
+    role: z.enum(["CANDIDATE", "EMPLOYER"]),
     firstName: z.string().trim().min(1, "Введите имя."),
     lastName: z.string().trim().min(1, "Введите фамилию."),
     middleName: z.string().trim().optional(),

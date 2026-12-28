@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 type Interview = {
   applicationId: string;
   vacancyTitle: string;
+  vacancyAvailable: boolean;
   employer: string;
   scheduledAt: string;
   comment: string | null;
@@ -19,6 +20,8 @@ function CalendarContent() {
   const user = authStore((s) => s.user?.id);
   const query = useQuery({
     queryKey: ["candidate", user, "calendar", "interviews"],
+    refetchOnWindowFocus: true,
+    refetchInterval: 30000,
     queryFn: async () =>
       (await apiClient.get<Interview[]>("/candidate/calendar/interviews")).data,
   });
@@ -64,6 +67,7 @@ function CalendarContent() {
                 </Link>
               </h2>
               <p>{i.employer}</p>
+              {i.vacancyAvailable===false&&<p className="text-sm text-muted-foreground">Вакансия больше не опубликована</p>}
               {i.comment && (
                 <p className="rounded-lg bg-muted p-3 whitespace-pre-line">
                   {i.comment}

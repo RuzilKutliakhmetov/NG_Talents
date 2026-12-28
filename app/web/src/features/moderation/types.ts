@@ -1,8 +1,13 @@
-import type { PaginatedResponse, VacancyStatus } from "@/types/api";
+﻿import type { PaginatedResponse, VacancyStatus } from "@/types/api";
 
 import type { ManagedVacancy } from "@/features/employer/types";
 
 export type VacancyModerationAction =
+  | "SUBMIT"
+  | "RETURN_FOR_REVISION"
+  | "UNPUBLISH"
+  | "RELEASE"
+  | "REASSIGN"
   | "START_MODERATION"
   | "APPROVE"
   | "REJECT"
@@ -23,11 +28,55 @@ export interface ModerationAuditEntry {
 
 export type ModerationAuditPage = PaginatedResponse<ModerationAuditEntry>;
 
-export interface RejectVacancyInput {
-  comment: string;
-}
-
-export type ModeratedVacancy = ManagedVacancy;
+import type { Entry } from "./queue-state";
+export type ReviewVacancy = ManagedVacancy &
+  Pick<Entry, "warnings" | "group"> & {
+    employer: {
+      active: number;
+      previouslyRejected: number;
+      inn: string;
+      verifiedAt: string | null;
+    };
+    lastDecision: {
+      createdAt: string;
+      roundId: string | null;
+      actor: {
+        id: string;
+        firstName: string | null;
+        lastName: string | null;
+      } | null;
+    } | null;
+    availableActions: string[];
+    previousIssues: {
+      id: string;
+      quote: string;
+      comment: string;
+      resolved: boolean | null;
+    }[];
+    round: {
+      submittedAt: string;
+      number: number;
+      issues: {
+        id: string;
+        field: string;
+        quote: string;
+        startOffset: number;
+        comment: string;
+        visibleToEmployer: boolean;
+      }[];
+      id: string;
+      version: number;
+      answers: string[] | Record<string, never>;
+      leaseUntil: string | null;
+      assignedTo: {
+        id: string;
+        firstName: string | null;
+        lastName: string | null;
+      } | null;
+      employerReply: string | null;
+      notes: { body: string; version: number }[];
+    } | null;
+  };
 
 export interface ModerationQueueQuery {
   page: number;

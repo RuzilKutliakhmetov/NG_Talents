@@ -1,12 +1,12 @@
+import type { VacancySearchParams } from '@/types/vacancies.interface'
+import type { IdRouteProps } from '@/types/routes.interface'
 import { Suspense } from "react";
 
-import { VacancyDetailPage } from "@/features/vacancies/components/vacancy-detail-page";
-import { VacancyListSkeleton } from "@/features/vacancies/components/vacancy-list-skeleton";
-import type { VacancySearchParams } from "@/features/vacancies/types";
+import { VacancyDetailPage } from "@features/vacancies/pages";
+import { VacancyListSkeleton } from "@features/vacancies/components";
 
-interface VacancyPageProps {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<VacancySearchParams>;
+interface VacancyPageProps extends IdRouteProps {
+  searchParams: Promise<VacancySearchParams>
 }
 
 export default function VacancyPage({

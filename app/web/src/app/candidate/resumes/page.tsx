@@ -1,5 +1,5 @@
-import { AuthGuard } from "@/features/auth/components/auth-guard";
-import { CandidateResumesPage } from "@/features/candidate/components/candidate-resumes-page";
+import { AuthGuard } from "@features/auth/components";
+import { CandidateResumesPage } from "@features/candidate/pages";
 
 export default function CandidateResumesRoute() {
   return (

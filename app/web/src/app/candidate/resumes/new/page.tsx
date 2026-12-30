@@ -1,5 +1,5 @@
-import { AuthGuard } from "@/features/auth/components/auth-guard";
-import { ResumeEditorPage } from "@/features/candidate/components/resume-editor-page";
+import { AuthGuard } from "@features/auth/components";
+import { ResumeEditorPage } from "@features/candidate/pages";
 
 export default function NewResumeRoute() {
   return (

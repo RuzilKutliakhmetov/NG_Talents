@@ -1,6 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
-import { authStore } from "@/features/auth/store";
+import { authStore } from "@features/auth/store";
 export default function NotificationsLayout({
   children,
 }: {

@@ -1,5 +1,5 @@
-﻿import { Inbox } from '@/features/moderation/inbox/inbox'
-export const instant = false
-export default function InboxPage() {
-	return <Inbox />
+﻿import { VacancyQueuePage } from '@features/moderation/pages'
+
+export default function QueuePage() {
+	return <VacancyQueuePage />
 }

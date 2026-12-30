@@ -1,3 +1,3 @@
-import { AuthGuard } from '@/features/auth/components/auth-guard'
-import { FavoriteVacanciesPage } from '@/features/candidate/components/vacancy-personal-lists'
+import { AuthGuard } from '@features/auth/components'
+import { FavoriteVacanciesPage } from '@features/candidate/pages'
 export default function CandidateFavoritesRoute() { return <AuthGuard requiredRole='CANDIDATE'><FavoriteVacanciesPage /></AuthGuard> }

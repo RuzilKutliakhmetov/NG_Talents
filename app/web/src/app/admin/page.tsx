@@ -1,5 +1,5 @@
 import { RolePage } from "@/components/shared/role-page";
-import { AuthGuard } from "@/features/auth/components/auth-guard";
+import { AuthGuard } from "@features/auth/components";
 
 export default function AdminPage() {
   return (

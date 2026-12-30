@@ -1,11 +1,11 @@
-import { AuthGuard } from "@/features/auth/components/auth-guard";
-import { NotificationsPage } from "@/features/notifications/components/notifications-page";
-import { USER_ROLES } from "@/types/api";
+import { USER_ROLES } from '@/constants/auth.constants'
+import { AuthGuard } from '@features/auth/components'
+import { NotificationsPage } from '@features/notifications/pages'
 
 export default function NotificationsRoute() {
-  return (
-    <AuthGuard allowedRoles={USER_ROLES}>
-      <NotificationsPage />
-    </AuthGuard>
-  );
+	return (
+		<AuthGuard allowedRoles={USER_ROLES}>
+			<NotificationsPage />
+		</AuthGuard>
+	)
 }

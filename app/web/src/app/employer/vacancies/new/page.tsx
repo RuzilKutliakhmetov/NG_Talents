@@ -1,4 +1,4 @@
-import { VacancyEditorPage } from "@/features/employer/components/vacancy-editor-page";
+import { VacancyEditorPage } from "@features/employer/pages";
 
 export const instant = false;
 

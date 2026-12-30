@@ -1,5 +1,5 @@
-import { AuthGuard } from "@/features/auth/components/auth-guard";
-import { CandidateApplicationsPage } from "@/features/applications/components/candidate-applications-page";
+import { AuthGuard } from "@features/auth/components";
+import { CandidateApplicationsPage } from "@features/applications/pages";
 
 export const instant = false;
 

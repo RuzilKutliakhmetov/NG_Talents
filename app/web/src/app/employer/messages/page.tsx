@@ -1,4 +1,4 @@
-import { MessagesInboxPage } from "@/features/messages/components/messages-inbox-page";
+import { MessagesInboxPage } from "@features/messages/components";
 
 export const instant = false;
 

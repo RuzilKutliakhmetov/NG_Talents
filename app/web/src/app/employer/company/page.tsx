@@ -1,4 +1,4 @@
-import { EmployerCompanyPage } from "@/features/employer/components/employer-company-page";
+import { EmployerCompanyPage } from "@features/employer/pages";
 
 export const instant = false;
 

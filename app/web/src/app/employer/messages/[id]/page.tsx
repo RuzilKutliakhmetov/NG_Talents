@@ -1,33 +1,26 @@
-import { Suspense } from "react";
+import type { IdRouteProps } from '@/types/routes.interface'
+import { Suspense } from 'react'
 
-import { Skeleton } from "@/components/ui/skeleton";
-import { ConversationChatPage } from "@/features/messages/components/conversation-chat-page";
+import { Skeleton } from '@/components/ui/Skeleton'
+import { ChatPage } from '@features/messages/components'
 
-interface EmployerConversationRouteProps {
-  params: Promise<{ id: string }>;
+export const instant = false
+
+export default function EmployerConversationRoute({ params }: IdRouteProps) {
+	return (
+		<Suspense
+			fallback={
+				<main className='mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6'>
+					<Skeleton className='h-[calc(100vh-7rem)] rounded-2xl' />
+				</main>
+			}
+		>
+			<ResolvedEmployerConversationRoute params={params} />
+		</Suspense>
+	)
 }
 
-export const instant = false;
-
-export default function EmployerConversationRoute({
-  params,
-}: EmployerConversationRouteProps) {
-  return (
-    <Suspense
-      fallback={
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
-          <Skeleton className="h-[calc(100vh-7rem)] rounded-2xl" />
-        </main>
-      }
-    >
-      <ResolvedEmployerConversationRoute params={params} />
-    </Suspense>
-  );
-}
-
-async function ResolvedEmployerConversationRoute({
-  params,
-}: EmployerConversationRouteProps) {
-  const { id } = await params;
-  return <ConversationChatPage conversationId={id} role="EMPLOYER" />;
+async function ResolvedEmployerConversationRoute({ params }: IdRouteProps) {
+	const { id } = await params
+	return <ChatPage conversationId={id} role='EMPLOYER' />
 }

@@ -1,10 +1,10 @@
 'use client'
 
-import { Button, buttonVariants } from '@/components/ui/button'
-import { logout } from '@/features/auth/api'
-import { MessagesNavigationLink } from '@/features/messages/components/messages-navigation-link'
-import { NotificationBell } from '@/features/notifications/components/notification-bell'
-import { normalizeApiError } from '@/lib/api/api-error'
+import { normalizeApiError } from '@/api/api-error'
+import { authService } from '@/api/services/auth.service'
+import { Button, buttonVariants } from '@/components/ui/Button'
+import { MessagesNavigationLink } from '@features/messages/components'
+import { NotificationBell } from '@features/notifications/components'
 import { Plus } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
@@ -37,7 +37,7 @@ export function WorkspaceHeader({ role }: { role: keyof typeof links }) {
 
 	async function signOut() {
 		try {
-			await logout()
+			await authService.logout()
 			router.replace('/login')
 		} catch (error) {
 			toast.error(normalizeApiError(error).message)

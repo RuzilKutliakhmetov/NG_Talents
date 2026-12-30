@@ -1,4 +1,4 @@
-import { AppProviders } from '@/providers/app-providers'
+import { AppProviders } from '@/app/providers'
 import type { Metadata } from 'next'
 import { Suspense, type ReactNode } from 'react'
 import './globals.css'

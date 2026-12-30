@@ -1,3 +1,8 @@
-import { ModerationSectionLayout, ModerationEmployerDetailsPage } from "@/features/moderation/sections/sections";
-export const instant = false;
-export default async function Page({params}:{params:Promise<{id:string}>}){const {id}=await params;return <ModerationSectionLayout><ModerationEmployerDetailsPage id={id} /></ModerationSectionLayout>}
+import type { IdRouteProps } from "@/types/routes.interface";
+import { ModerationEmployerDetailsPage } from '@features/moderation/pages'
+
+export default async function Page({ params }: IdRouteProps) {
+	const { id } = await params
+
+	return <ModerationEmployerDetailsPage id={id} />
+}

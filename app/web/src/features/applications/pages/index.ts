@@ -1,0 +1,6 @@
+export { CandidateApplicationDetailPage } from './CandidateApplicationDetailPage'
+export { CandidateApplicationsPage } from './CandidateApplicationsPage'
+export { CandidateHomePage } from './CandidateHomePage'
+export { EmployerApplicationDetailPage } from './EmployerApplicationDetailPage'
+export { EmployerApplicationsPage } from './EmployerApplicationsPage'
+export { VacancyApplicationPage } from './VacancyApplicationPage'

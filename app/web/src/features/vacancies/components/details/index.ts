@@ -1,0 +1,5 @@
+export { DetailSection } from './DetailSection'
+export { VacancyDescription } from './VacancyDescription'
+export { VacancyDetails } from './VacancyDetails'
+export { VacancyHeader } from './VacancyHeader'
+export { VacancySidebar } from './VacancySidebar'

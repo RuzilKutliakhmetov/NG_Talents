@@ -1,3 +1,5 @@
-import { ModerationSectionLayout, ModerationEmployersPage } from "@/features/moderation/sections/sections";
-export const instant = false;
-export default function Page(){return <ModerationSectionLayout><ModerationEmployersPage /></ModerationSectionLayout>}
+import { ModerationEmployersPage } from '@features/moderation/pages'
+
+export default function Page() {
+	return <ModerationEmployersPage />
+}

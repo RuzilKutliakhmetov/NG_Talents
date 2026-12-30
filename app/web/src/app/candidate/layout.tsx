@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { CandidateMessagesWidget } from "@/features/messages/components/candidate-messages-widget";
+import { MessagesWidget } from "@features/messages/components";
 
 export default function CandidateLayout({
   children,
@@ -10,7 +10,7 @@ export default function CandidateLayout({
   return (
     <div data-workspace="candidate" className="flex flex-1 flex-col bg-canvas">
       {children}
-      <CandidateMessagesWidget />
+      <MessagesWidget role="CANDIDATE" />
     </div>
   );
 }

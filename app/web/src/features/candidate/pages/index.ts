@@ -1,0 +1,5 @@
+export { CandidateProfilePage } from './CandidateProfilePage'
+export { CandidateResumesPage } from './CandidateResumesPage'
+export { FavoriteVacanciesPage } from './FavoriteVacanciesPage'
+export { ResumeEditorPage } from './ResumeEditorPage'
+export { VacancyHistoryPage } from './VacancyHistoryPage'

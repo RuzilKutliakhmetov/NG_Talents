@@ -1,7 +1,5 @@
-import { ModerationSectionLayout, ModerationDashboardPage } from "@/features/moderation/sections/sections";
-
-export const instant = false;
+import { ModerationDashboardPage } from '@features/moderation/pages'
 
 export default function ModeratorPage() {
-  return <ModerationSectionLayout><ModerationDashboardPage /></ModerationSectionLayout>;
+	return <ModerationDashboardPage />
 }

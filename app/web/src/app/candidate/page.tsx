@@ -1,10 +1,10 @@
-import { AuthGuard } from "@/features/auth/components/auth-guard";
-import { CandidateHome } from "@/features/applications/components/candidate-home";
+import { AuthGuard } from "@features/auth/components";
+import { CandidateHomePage } from "@features/applications/pages";
 
 export default function CandidatePage() {
   return (
     <AuthGuard requiredRole="CANDIDATE">
-      <CandidateHome />
+      <CandidateHomePage />
     </AuthGuard>
   );
 }

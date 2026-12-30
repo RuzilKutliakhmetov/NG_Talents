@@ -4,9 +4,12 @@ import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { readFileSync } from "node:fs";
 import { AxiosError } from "axios";
 
-process.env.NEXT_PUBLIC_API_URL = "http://127.0.0.1/api/v1";
+const apiBase = "http://127.0.0.1/api/v1";
+process.env.NEXT_PUBLIC_API_URL = apiBase;
+process.env.NEXT_PUBLIC_API_URL_PROD = apiBase;
 registerHooks({
   resolve(id, context, next) {
+    if (id.startsWith("@features/")) id = "@/" + id.slice(1);
     if (id.startsWith("@/"))
       return {
         url:
@@ -31,10 +34,11 @@ registerHooks({
     return next(url, context);
   },
 });
-const { apiClient, refreshAccessToken, resetSession } =
-  await import("@/lib/api/client");
-const { authStore } = await import("@/features/auth/store");
-const { logout } = await import("@/features/auth/api");
+const { refreshAccessToken, resetSession } = await import("@/api/auth-session");
+const { authStore } = await import("@features/auth/store");
+const { authService } = await import("@/api/services/auth.service");
+const { axiosWithAuth: apiClient, axiosClassic } =
+  await import("@/api/api.interceptors");
 
 const token = (sid, n) =>
   "jwt." +
@@ -54,10 +58,58 @@ test.beforeEach(() => {
   authStore.getState().setUser({ id: "one" });
 });
 
+test("cache invalidation stays within the selected user and resource", async () => {
+  const { queryClient } = await import("@/lib/QueryClient");
+  const { queryKeys, CACHE_TIMES } = await import("@/config/query-cache.config");
+  const first = queryKeys.messages.messages("one", "chat");
+  const second = queryKeys.messages.messages("two", "chat");
+  const resume = queryKeys.candidate.resume("one", "cv");
+  for (const key of [first, second, resume]) queryClient.setQueryData(key, []);
+  await queryClient.invalidateQueries({ queryKey: queryKeys.messages.user("one") });
+  assert.equal(queryClient.getQueryState(first).isInvalidated, true);
+  assert.equal(queryClient.getQueryState(second).isInvalidated, false);
+  assert.equal(queryClient.getQueryState(resume).isInvalidated, false);
+  assert.equal(queryClient.getQueryDefaults(first).gcTime, CACHE_TIMES.REALTIME.gcTime);
+  resetSession();
+  assert.equal(queryClient.getQueryData(second), undefined);
+});
+
+test("query retries skip client errors and cancelled requests", async () => {
+  const { queryClient } = await import("@/lib/QueryClient");
+  const { retry, retryDelay } = queryClient.getDefaultOptions().queries;
+  assert.equal(retry(0, { response: { status: 403 } }), false);
+  assert.equal(retry(0, { code: "ERR_CANCELED" }), false);
+  assert.equal(retry(2, { response: { status: 503 } }), true);
+  assert.equal(retry(3, new Error("offline")), false);
+  assert.equal(retryDelay(0), 1000);
+  assert.equal(retryDelay(6), 30000);
+});
+
+test("services separate public and private requests and encode IDs", async () => {
+  const { vacanciesService } = await import("@/api/services/vacancies.service");
+  const { candidateService } = await import("@/api/services/candidate.service");
+  axiosClassic.defaults.adapter = async (config) => {
+    assert.equal(config.headers.Authorization, undefined);
+    assert.equal(config.url, `${apiBase}/vacancies/a%2Fb`);
+    assert.equal(config.method, "get");
+    return respond(config, 200, { id: "a/b" });
+  };
+  apiClient.defaults.adapter = async (config) => {
+    assert.equal(config.headers.Authorization, "Bearer " + old);
+    assert.equal(config.url, `${apiBase}/candidate/resumes/a%2Fb/pdf`);
+    assert.equal(config.responseType, "blob");
+    return respond(config, 200, new Blob(["pdf"]));
+  };
+  assert.deepEqual(await vacanciesService.getPublicVacancy("a/b"), {
+    id: "a/b",
+  });
+  assert.equal((await candidateService.downloadResumePdf("a/b")).size, 3);
+});
+
 test("HTTP and proactive renewal share one request, including delayed 401", async () => {
   let calls = 0;
-  apiClient.defaults.adapter = async (c) => {
-    if (c.url === "/auth/refresh") {
+  axiosClassic.defaults.adapter = apiClient.defaults.adapter = async (c) => {
+    if (c.url === `${apiBase}/auth/refresh`) {
       calls++;
       return respond(c, 201, { accessToken: fresh });
     }
@@ -69,7 +121,7 @@ test("HTTP and proactive renewal share one request, including delayed 401", asyn
     return respond(c, 200);
   };
   await Promise.all([
-    apiClient.get("/auth/me"),
+    apiClient.get(`${apiBase}/auth/me`),
     apiClient.get("/private"),
     refreshAccessToken(),
     refreshAccessToken(),
@@ -79,7 +131,7 @@ test("HTTP and proactive renewal share one request, including delayed 401", asyn
 test("late refresh cannot revive a logged out tab", async () => {
   const started = Promise.withResolvers(),
     pending = Promise.withResolvers();
-  apiClient.defaults.adapter = async (c) => {
+  axiosClassic.defaults.adapter = apiClient.defaults.adapter = async (c) => {
     started.resolve();
     await pending.promise;
     return respond(c, 201, { accessToken: fresh });
@@ -93,14 +145,15 @@ test("late refresh cannot revive a logged out tab", async () => {
 });
 test("temporary errors preserve session, confirmed rejection clears it", async () => {
   for (const status of [503, 429, 401]) {
-    apiClient.defaults.adapter = async (c) => respond(c, status);
+    axiosClassic.defaults.adapter = apiClient.defaults.adapter = async (c) =>
+      respond(c, status);
     await assert.rejects(refreshAccessToken());
     assert.equal(authStore.getState().accessToken, status === 401 ? null : old);
   }
 });
 test("conflict retries once with shared cookie", async () => {
   let count = 0;
-  apiClient.defaults.adapter = async (c) =>
+  axiosClassic.defaults.adapter = apiClient.defaults.adapter = async (c) =>
     ++count === 1
       ? respond(c, 409, { code: "AUTH_REFRESH_CONFLICT" })
       : respond(c, 201, { accessToken: fresh });
@@ -109,8 +162,8 @@ test("conflict retries once with shared cookie", async () => {
 });
 test("never replay a write under a different session", async () => {
   let writes = 0;
-  apiClient.defaults.adapter = async (c) => {
-    if (c.url === "/auth/refresh")
+  axiosClassic.defaults.adapter = apiClient.defaults.adapter = async (c) => {
+    if (c.url === `${apiBase}/auth/refresh`)
       return respond(c, 201, { accessToken: token("b", 1) });
     writes++;
     return respond(c, 401);
@@ -121,17 +174,21 @@ test("never replay a write under a different session", async () => {
 });
 test("logout renews expired access once", async () => {
   const calls = [];
-  apiClient.defaults.adapter = async (c) => {
+  axiosClassic.defaults.adapter = apiClient.defaults.adapter = async (c) => {
     calls.push(c.url);
-    if (c.url === "/auth/refresh")
+    if (c.url === `${apiBase}/auth/refresh`)
       return respond(c, 201, { accessToken: fresh });
     return respond(
       c,
       c.headers.Authorization === "Bearer " + fresh ? 201 : 401,
     );
   };
-  await logout();
-  assert.deepEqual(calls, ["/auth/logout", "/auth/refresh", "/auth/logout"]);
+  await authService.logout();
+  assert.deepEqual(calls, [
+    `${apiBase}/auth/logout`,
+    `${apiBase}/auth/refresh`,
+    `${apiBase}/auth/logout`,
+  ]);
   assert.equal(authStore.getState().user, null);
 });
 
@@ -139,9 +196,10 @@ test(
   "two tabs serialize refresh and restore on reload, login and logout",
   { timeout: 4000 },
   async (t) => {
-    const second = await import("@/lib/api/client#tab");
-    const { authStore: other } = await import("@/features/auth/store#tab");
-    const { watchSession } = await import("@/features/auth/session-sync#tab");
+    const secondClients = await import("@/api/api.interceptors#tab");
+    const second = await import("@/api/auth-session#tab");
+    const { authStore: other } = await import("@features/auth/store#tab");
+    const { watchSession } = await import("@features/auth/session/watchSession#tab");
     const events = new EventTarget();
     let queue = Promise.resolve(),
       active = 0,
@@ -159,15 +217,18 @@ test(
       },
     });
     t.after(() => delete navigator.locks);
-    apiClient.defaults.adapter = second.apiClient.defaults.adapter = async (
-      c,
-    ) => {
-      if (c.url === "/auth/me") return respond(c, 200, { id: "one" });
-      peak = Math.max(peak, ++active);
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      active--;
-      return respond(c, 201, { accessToken: token("a", ++calls + 3) });
-    };
+    axiosClassic.defaults.adapter =
+      apiClient.defaults.adapter =
+      secondClients.axiosClassic.defaults.adapter =
+      secondClients.axiosWithAuth.defaults.adapter =
+        async (c) => {
+          if (c.url === `${apiBase}/auth/me`)
+            return respond(c, 200, { id: "one" });
+          peak = Math.max(peak, ++active);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          active--;
+          return respond(c, 201, { accessToken: token("a", ++calls + 3) });
+        };
     const restored = () =>
       new Promise((resolve) => {
         const stop = other.subscribe((state) => {

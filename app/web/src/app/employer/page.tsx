@@ -1,7 +1,7 @@
-import { EmployerDashboard } from "@/features/employer/components/employer-dashboard";
+import { EmployerDashboardPage } from "@features/employer/pages";
 
 export const instant = false;
 
 export default function EmployerPage() {
-  return <EmployerDashboard />;
+  return <EmployerDashboardPage />;
 }

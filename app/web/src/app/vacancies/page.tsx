@@ -1,11 +1,11 @@
+import type { VacancySearchParams } from '@/types/vacancies.interface'
 import { Suspense } from "react";
 
-import { VacancyCatalog } from "@/features/vacancies/components/vacancy-catalog";
-import { VacancyListSkeleton } from "@/features/vacancies/components/vacancy-list-skeleton";
-import type { VacancySearchParams } from "@/features/vacancies/types";
+import { VacancyCatalogPage } from "@features/vacancies/pages";
+import { VacancyListSkeleton } from "@features/vacancies/components";
 
 interface VacanciesPageProps {
-  searchParams: Promise<VacancySearchParams>;
+  searchParams: Promise<VacancySearchParams>
 }
 
 export default function VacanciesPage({
@@ -27,5 +27,5 @@ export default function VacanciesPage({
 async function ResolvedVacanciesPage({
   searchParams,
 }: VacanciesPageProps) {
-  return <VacancyCatalog searchParams={await searchParams} />;
+  return <VacancyCatalogPage searchParams={await searchParams} />;
 }

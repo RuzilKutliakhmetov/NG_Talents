@@ -1,4 +1,4 @@
-import { ManagedVacanciesPage } from "@/features/employer/components/managed-vacancies-page";
+import { ManagedVacanciesPage } from "@features/employer/pages";
 
 export const instant = false;
 

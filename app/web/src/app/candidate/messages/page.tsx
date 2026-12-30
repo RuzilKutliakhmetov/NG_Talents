@@ -1,5 +1,5 @@
-import { AuthGuard } from "@/features/auth/components/auth-guard";
-import { MessagesInboxPage } from "@/features/messages/components/messages-inbox-page";
+import { AuthGuard } from "@features/auth/components";
+import { MessagesInboxPage } from "@features/messages/components";
 
 export default function CandidateMessagesRoute() {
   return (
